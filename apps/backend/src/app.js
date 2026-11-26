@@ -18,6 +18,8 @@ app.use(compression({
 }));
 app.use(cors());
 app.use(express.json({
+  // Room for a menu imported from a spreadsheet (up to 1,000 dishes); the default is 100 KB
+  limit: "1mb",
   verify: (req, res, buf) => {
     req.rawBody = buf.toString('utf8');
   }

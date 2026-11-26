@@ -10,6 +10,7 @@ const {
   createModifierOption, updateModifierOption, deleteModifierOption
 } = require("./menu-service");
 const { searchCatalogDishes, listCatalogRegions } = require("./menu-catalog-service");
+const { importMenu } = require("./menu-import-service");
 
 const router = express.Router({ mergeParams: true });
 
@@ -31,6 +32,12 @@ router.get("/catalog/dishes", asyncHandler(async (req, res) => {
 // GET /api/stores/:storeId/menu/catalog/regions
 router.get("/catalog/regions", asyncHandler(async (req, res) => {
   const result = await listCatalogRegions(req.user, req.params.storeId);
+  res.json(createApiResponse(result));
+}));
+
+// POST /api/stores/:storeId/menu/import  { rows, updateExisting, dryRun }  (menu from a spreadsheet)
+router.post("/import", asyncHandler(async (req, res) => {
+  const result = await importMenu(req.user, req.params.storeId, req.body);
   res.json(createApiResponse(result));
 }));
 

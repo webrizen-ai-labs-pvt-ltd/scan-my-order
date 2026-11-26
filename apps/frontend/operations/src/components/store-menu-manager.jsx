@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import api from '../lib/api';
 import { Card, CardContent, Button, Input, Label, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, Skeleton } from '@smo/ui';
-import { PlusSignIcon, Edit02Icon, Delete02Icon, AlertCircleIcon, Tick02Icon, Cancel01Icon, Loading03Icon } from 'hugeicons-react';
+import { PlusSignIcon, Edit02Icon, Delete02Icon, AlertCircleIcon, Tick02Icon, Cancel01Icon, Loading03Icon, FileImportIcon } from 'hugeicons-react';
+import { MenuImportDialog } from './menu-import-dialog';
 
 const isTracked = (item) => (item.recipe?.length || 0) > 0;
 
@@ -55,6 +56,7 @@ export const StoreMenuManager = ({ storeId }) => {
 
   // Forms state
   const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [categoryForm, setCategoryForm] = useState({ name: '', description: '' });
 
   const [editingItem, setEditingItem] = useState(null); // null = not editing, {} = new, {id...} = edit existing
@@ -290,10 +292,16 @@ export const StoreMenuManager = ({ storeId }) => {
       <div className="w-full md:w-1/3 border-r border-zinc-200 dark:border-zinc-800 flex flex-col bg-zinc-50 dark:bg-zinc-950/50">
         <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex justify-between items-center bg-white dark:bg-zinc-950">
           <h3 className="font-semibold text-zinc-900 dark:text-zinc-100">Categories</h3>
-          <Button variant="ghost" size="sm" onClick={() => setIsAddingCategory(true)}>
-            <PlusSignIcon size={16} />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={() => setImportOpen(true)} title="Import dishes from an Excel or CSV file">
+              <FileImportIcon size={16} className="mr-1.5" /> Import
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setIsAddingCategory(true)} aria-label="Add category">
+              <PlusSignIcon size={16} />
+            </Button>
+          </div>
         </div>
+        <MenuImportDialog storeId={storeId} open={importOpen} onOpenChange={setImportOpen} onImported={fetchMenu} />
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
           {isAddingCategory && (
