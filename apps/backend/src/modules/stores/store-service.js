@@ -190,6 +190,34 @@ async function getStores(actor, query = {}) {
   return stores.map(serializeStore);
 }
 
+const MAX_PRINT_STATIONS = 20;
+
+/**
+ * Print stations: [{ id, name, categoryIds }]. categoryIds null means every dish, [] means none
+ * (a counter that only prints bills). Category ids must belong to this store; unknown ones are dropped.
+ */
+async function cleanPrintStations(prisma, storeId, list) {
+  if (!Array.isArray(list)) throw createHttpError(400, "printStations must be a list");
+  if (list.length > MAX_PRINT_STATIONS) throw createHttpError(400, `Add up to ${MAX_PRINT_STATIONS} print stations`);
+  const categories = await prisma.menuCategory.findMany({ where: { storeId }, select: { id: true } });
+  const known = new Set(categories.map(c => c.id));
+  const names = new Set();
+  const ids = new Set();
+  return list.map((raw) => {
+    const name = String(raw?.name || '').trim().slice(0, 40);
+    if (!name) throw createHttpError(400, "Every print station needs a name");
+    if (names.has(name.toLowerCase())) throw createHttpError(400, `Two print stations are called "${name}"`);
+    names.add(name.toLowerCase());
+    let id = String(raw?.id || '').trim().slice(0, 40);
+    if (!/^[\w-]+$/.test(id) || ids.has(id)) id = `st_${Math.random().toString(36).slice(2, 10)}`;
+    ids.add(id);
+    const categoryIds = raw?.categoryIds == null
+      ? null
+      : Array.isArray(raw.categoryIds) ? [...new Set(raw.categoryIds.map(String))].filter(c => known.has(c)) : null;
+    return { id, name, categoryIds };
+  });
+}
+
 const MAX_EXTRA_PHONES = 4;
 
 /** Up to 4 extra numbers: digits with + - ( ) and spaces, 6–15 digits each, no repeats of the main one */
@@ -304,6 +332,10 @@ async function updateStore(actor, storeId, input) {
   if (input.posLayout !== undefined) {
     if (!["CLASSIC", "MODERN"].includes(input.posLayout)) throw createHttpError(400, "posLayout must be CLASSIC or MODERN");
     contactExtras.posLayout = input.posLayout;
+  }
+  // Print stations (kitchen, bar, counter...): which kitchen tickets each device prints
+  if (input.printStations !== undefined) {
+    contactExtras.printStations = await cleanPrintStations(prisma, storeId, input.printStations);
   }
   if (input.registrationNumber !== undefined) {
     contactExtras.registrationNumber = String(input.registrationNumber || '').trim().slice(0, 50) || null;

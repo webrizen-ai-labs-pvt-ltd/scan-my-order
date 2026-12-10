@@ -311,6 +311,9 @@ model Store {
   // Which sound staff screens play for this store (see @smo/shared/sounds)
   notificationSound String @default("classic")
   posLayout               String  @default("CLASSIC")
+  // Print stations: [{ id, name, categoryIds: string[] | null }]. Each device picks one and prints
+  // kitchen tickets only for that station's categories (null = every dish, [] = no kitchen tickets)
+  printStations Json? @default("[]")
 
   // Array of { name: string, rate: number } e.g. [{"name": "CGST", "rate": 2.5}]
   taxRules     Json?       @default("[]")

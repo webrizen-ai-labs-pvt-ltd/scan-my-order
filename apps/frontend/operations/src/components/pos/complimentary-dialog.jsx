@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@smo/ui';
 import { Cancel01Icon, GiftIcon, Loading03Icon, MinusSignIcon, PlusSignIcon, Search01Icon } from 'hugeicons-react';
 import api from '../../lib/api';
-import { printKitchenTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
+import { printStationTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
+import { usePrintStations } from '../../lib/use-print-stations';
 
 const PRESET_REASONS = [
   'Out of stock',
@@ -25,6 +26,7 @@ const soldOut = (menuItem) => Boolean(menuItem?.isManuallyDisabled || menuItem?.
  *           onClose: Function, onSent?: (order: object) => void }} props
  */
 export const ComplimentaryDialog = ({ storeId, storeName, order, menu, onClose, onSent }) => {
+  const printStations = usePrintStations(storeId);
   const [picked, setPicked] = useState({}); // original line id -> true
   const [give, setGive] = useState([]); // lines to send free
   const [preset, setPreset] = useState('');
@@ -129,7 +131,8 @@ export const ComplimentaryDialog = ({ storeId, storeName, order, menu, onClose, 
       });
       const created = res.data.data.order;
       if (print) {
-        printKitchenTicket(created, { storeName, paper: readPrintSettings(storeId).paper });
+        // Only this device's station's dishes (all of them when no station is picked here)
+        printStationTicket(created, { stations: printStations, settings: readPrintSettings(storeId), storeName });
         markPrinted(storeId, [created.id]);
       }
       onSent?.(created);

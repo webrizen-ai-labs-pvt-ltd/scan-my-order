@@ -2079,7 +2079,7 @@ async function getKdsOrders(actor, storeId) {
           servedAt: true,
           quantity: true,
           kitchenNotes: true,
-          menuItem: { select: { name: true, dietary: true, isPackaged: true } },
+          menuItem: { select: { name: true, dietary: true, isPackaged: true, categoryId: true } },
           modifiers: {
             select: { modifierOption: { select: { name: true } } }
           }

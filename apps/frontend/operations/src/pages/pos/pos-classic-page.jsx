@@ -16,7 +16,8 @@ import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { Receipt } from '../../components/receipt';
 import { printReceipt } from '../../lib/print-receipt';
 import { sessionBillToReceipt } from '../../lib/session-receipt';
-import { printKitchenTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
+import { printStationTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
+import { usePrintStations } from '../../lib/use-print-stations';
 import { handOverPackagedOrder } from '../../lib/packaged';
 
 /*
@@ -68,6 +69,7 @@ const writeHeld = (storeId, list) => {
 
 export const PosClassicPage = () => {
   const { storeId, store, data, toast, subscribe } = usePos();
+  const printStations = usePrintStations(storeId);
   const { user } = useAuthStore();
   const [comping, setComping] = useState(null); // table bill getting complimentary food
   // "Due" is only offered when dues are part of the brand's plan
@@ -224,8 +226,8 @@ export const PosClassicPage = () => {
   };
 
   const printOrderTicket = (order) => {
-    const settings = readPrintSettings(storeId);
-    printKitchenTicket(order, { storeName: store?.name, paper: settings.paper });
+    // Only this device's print station's dishes (all of them when no station is picked here)
+    printStationTicket(order, { stations: printStations, settings: readPrintSettings(storeId), storeName: store?.name });
     markPrinted(storeId, order.id);
   };
 

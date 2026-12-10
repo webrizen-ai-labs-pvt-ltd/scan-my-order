@@ -131,7 +131,7 @@ export const OperationsLayout = () => {
         icon: RestaurantIcon,
         collapsible: true,
         items: [
-          { name: 'KDS & KOT', path: '/dashboard/kds', icon: Pot02Icon, show: isKitchen },
+          { name: 'KDS & KOT', path: '/dashboard/kds', icon: Pot02Icon, show: isKitchen || role === 'WAITER' },
           { name: 'Waiter Panel', path: '/dashboard/waiter', icon: Dish01Icon, show: isWaiter },
           { name: 'Inventory', path: '/dashboard/inventory', icon: DeliveryTruck01Icon, show: isKitchen || isCashier },
         ],

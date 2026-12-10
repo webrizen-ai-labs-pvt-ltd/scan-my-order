@@ -4,6 +4,7 @@ import { Button, Input, Label } from '@smo/ui';
 import {
   Store01Icon, Clock01Icon, PercentIcon, SmartPhone01Icon, UserGroupIcon, ViewIcon, Loading03Icon,
   Delete02Icon, PlusSignIcon, Copy01Icon, DeliveryTruck01Icon, LinkSquare02Icon, CheckmarkCircle02Icon, ShoppingBag01Icon, ComputerIcon, VolumeHighIcon, PlayIcon, StarIcon,
+  PrinterIcon,
 } from 'hugeicons-react';
 import api from '../../lib/api';
 import { useAuthStore } from '../../store/authStore';
@@ -13,6 +14,8 @@ import { NOTIFICATION_SOUNDS } from '@smo/shared/sounds';
 import { initAudioUnlock, playNotificationChime } from '@smo/shared/audio';
 import { rememberStoreSound } from '../../hooks/use-store-sound';
 import { menuUrlFor } from '../../lib/menu-url';
+import { PrintStationsEditor, cleanStationsForSave } from './print-stations-editor';
+import { setCachedPrintStations } from '../../lib/use-print-stations';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const DEFAULT_HOURS = Object.fromEntries(DAYS.map(d => [d, { open: '09:00', close: d === 'friday' || d === 'saturday' ? '23:00' : '22:00', isClosed: false }]));
@@ -54,6 +57,7 @@ function editableFrom(store) {
     googleReviewUrl: store.googleReviewUrl || '',
     showRatings: store.showRatings !== false,
     inventoryMode: store.inventoryMode === 'ADVANCED' ? 'ADVANCED' : 'BASIC',
+    printStations: Array.isArray(store.printStations) ? store.printStations.map(s => ({ ...s })) : [],
   };
 }
 
@@ -333,7 +337,9 @@ export const StoreSettings = ({ store, onSaved }) => {
   useEffect(() => { setBannerBroken(false); }, [form.banner]);
 
   const taxProblem = form.taxRules.some(r => !String(r.name).trim() || r.rate === '' || Number(r.rate) < 0 || Number(r.rate) > 100);
-  const valid = form.name.trim().length >= 2 && !taxProblem;
+  // Every station needs a name, and "only these categories" needs at least one category
+  const stationProblem = form.printStations.some(s => !String(s.name).trim() || (s._picking && !(s.categoryIds || []).length));
+  const valid = form.name.trim().length >= 2 && !taxProblem && !stationProblem;
 
   const save = async () => {
     if (!valid || saving) return;
@@ -353,6 +359,7 @@ export const StoreSettings = ({ store, onSaved }) => {
       startBeforeUpiConfirmed: form.startBeforeUpiConfirmed,
       payAtCounter: form.payAtCounter,
       posLayout: form.posLayout,
+      printStations: cleanStationsForSave(form.printStations),
       notificationSound: form.notificationSound,
       googleReviewUrl: form.googleReviewUrl.trim(),
       showRatings: form.showRatings,
@@ -369,6 +376,7 @@ export const StoreSettings = ({ store, onSaved }) => {
       setMsg({ text: 'Store saved.', error: false });
       // Screens already open for this store switch to the new sound straight away
       rememberStoreSound(store.id, form.notificationSound);
+      setCachedPrintStations(store.id, res.data.data?.printStations);
       onSaved?.(res.data.data);
     } catch (err) {
       setMsg({ text: err.response?.data?.error?.message || 'Could not save the store', error: true });
@@ -388,6 +396,7 @@ export const StoreSettings = ({ store, onSaved }) => {
     { id: 'taxes', label: 'Taxes', hint: 'GST on bills', icon: PercentIcon },
     ...(isOwner ? [{ id: 'payments', label: 'Payments', hint: 'Store UPI ID', icon: SmartPhone01Icon }] : []),
     { id: 'pos', label: 'POS', hint: 'Billing screen', icon: ComputerIcon },
+    { id: 'printers', label: 'Printers', hint: 'Print stations', icon: PrinterIcon },
     { id: 'sounds', label: 'Sounds', hint: 'Notification tone', icon: VolumeHighIcon },
     { id: 'reviews', label: 'Reviews', hint: 'Ratings & Google link', icon: StarIcon },
     { id: 'inventory', label: 'Inventory', hint: 'Basic or Advanced', icon: DeliveryTruck01Icon },
@@ -411,6 +420,7 @@ export const StoreSettings = ({ store, onSaved }) => {
     payments: form.offlineUpiId !== saved.offlineUpiId || form.offlineUpiPayeeName !== saved.offlineUpiPayeeName,
     visibility: form.status !== saved.status,
     pos: form.posLayout !== saved.posLayout,
+    printers: JSON.stringify(cleanStationsForSave(form.printStations)) !== JSON.stringify(cleanStationsForSave(saved.printStations)),
     sounds: form.notificationSound !== saved.notificationSound,
     inventory: form.inventoryMode !== saved.inventoryMode,
     reviews: form.googleReviewUrl.trim() !== saved.googleReviewUrl || form.showRatings !== saved.showRatings,
@@ -643,6 +653,22 @@ export const StoreSettings = ({ store, onSaved }) => {
                   </button>
                 ))}
               </div>
+            </Row>
+          </Panel>
+        )}
+
+        {active === 'printers' && (
+          <Panel title="Printers" description="Send kitchen tickets to the right printer when the store has more than one, e.g. a hot kitchen, a tandoor and a bar.">
+            <Row label="Print stations" hint="Each station is a printer somewhere in the store, with the dishes it prints. Then on each screen that prints (KDS → Print, or Settings → Printing on a POS), pick its station.">
+              <PrintStationsEditor storeId={store.id} value={form.printStations} onChange={set('printStations')} />
+              {stationProblem && <p className="mt-2 text-xs text-red-600">Every station needs a name, and “Only these categories” needs at least one category.</p>}
+            </Row>
+            <Row label="How it works" hint="A browser prints to its own device's default printer, so every station needs a device (PC or tablet) with that printer set as default.">
+              <ul className="text-xs text-zinc-500 max-w-xl list-disc pl-4 space-y-1">
+                <li>An order with dishes for two stations prints one ticket at each, listing only that station's dishes.</li>
+                <li>Packaged items (water, cans, dips) never print on kitchen tickets.</li>
+                <li>Bills print wherever the cashier presses Print.</li>
+              </ul>
             </Row>
           </Panel>
         )}

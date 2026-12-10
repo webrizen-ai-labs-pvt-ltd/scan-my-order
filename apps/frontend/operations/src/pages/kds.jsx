@@ -9,7 +9,8 @@ import { KitchenRejectDialog } from '../components/kds/kitchen-reject-dialog';
 import { KdsPrintPanel } from '../components/kds/kds-print-panel';
 import { subscribeStore } from '../lib/live-stream';
 import { orderPlaceLabel, orderGuestLabel } from '../lib/order-place';
-import { printKitchenTicket, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
+import { printStationTicket, ticketForStation, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
+import { usePrintStations } from '../lib/use-print-stations';
 
 /** 12m · 4h 46m · 2d 3h — compact wait time for kitchen tickets */
 function formatWait(minutes) {
@@ -56,6 +57,9 @@ const KdsToast = ({ message, type, onClose }) => {
 
 export const KDS = () => {
   const { user, token } = useAuthStore();
+  // Waiters watch the kitchen board to know what's cooking and ready; the kitchen's buttons are hidden
+  // (the API refuses those actions for them too)
+  const viewOnly = user?.role === 'WAITER';
   const [stores, setStores] = useState([]);
   const [selectedStoreId, setSelectedStoreId] = useState(user?.store?.id || null);
 
@@ -136,15 +140,21 @@ export const KDS = () => {
   const storeName = user?.store?.name || stores.find(s => s.id === selectedStoreId)?.name || '';
 
   /** Prints one ticket and remembers it on this device */
+  // Print stations: this screen prints only its own station's dishes (all of them when none is picked)
+  const printStations = usePrintStations(selectedStoreId);
+  const printStationsRef = useRef(printStations);
+  printStationsRef.current = printStations;
+  const myStation = findStation(printStations, printSettings.stationId);
+
   const printTicket = useCallback((order, { reprint = false } = {}) => {
-    printKitchenTicket(order, { storeName, paper: printSettingsRef.current.paper, reprint });
+    printStationTicket(order, { stations: printStationsRef.current, settings: printSettingsRef.current, storeName, reprint });
     markPrinted(selectedStoreId, order.id);
     setPrintedVersion(v => v + 1);
   }, [storeName, selectedStoreId]);
 
   // New kitchen orders print once they appear on the board (with their full item details)
   useEffect(() => {
-    if (!printSettings.autoPrint || pendingPrints.current.size === 0) return;
+    if (viewOnly || !printSettings.autoPrint || pendingPrints.current.size === 0) return;
     for (const [id, since] of pendingPrints.current) {
       const order = orders.find(o => o.id === id);
       if (order) {
@@ -154,12 +164,12 @@ export const KDS = () => {
         pendingPrints.current.delete(id); // cancelled or already done before it reached this screen
       }
     }
-  }, [orders, printSettings.autoPrint, selectedStoreId, printTicket]);
+  }, [orders, printSettings.autoPrint, selectedStoreId, printTicket, viewOnly]);
 
   // Tickets on the board that this device hasn't printed (e.g. came in while it was off)
   const unprinted = useMemo(
-    () => (printSettings.autoPrint ? orders.filter(o => !wasPrinted(selectedStoreId, o.id)) : []),
-    [orders, printSettings.autoPrint, selectedStoreId, printedVersion] // eslint-disable-line react-hooks/exhaustive-deps
+    () => (printSettings.autoPrint && !viewOnly ? orders.filter(o => !wasPrinted(selectedStoreId, o.id) && ticketForStation(o, myStation)) : []),
+    [orders, printSettings.autoPrint, selectedStoreId, printedVersion, myStation, viewOnly] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   useEffect(() => { ordersRef.current = orders; }, [orders]);
@@ -379,7 +389,7 @@ export const KDS = () => {
           </div>
           <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-2">
-          <button
+          {!viewOnly && <button
             type="button"
             onClick={() => printTicket(order, { reprint: wasPrinted(selectedStoreId, order.id) })}
             title={wasPrinted(selectedStoreId, order.id) ? 'Print this ticket again' : 'Print this ticket'}
@@ -387,7 +397,7 @@ export const KDS = () => {
             className={`p-1 rounded-md ${isLate || isCompleting ? 'text-white/80 hover:bg-black/25' : 'text-zinc-400 hover:text-white hover:bg-zinc-700'}`}
           >
             <PrinterIcon size={18} />
-          </button>
+          </button>}
           <div className={`flex flex-col items-end ${isLate ? 'animate-pulse' : ''}`}>
             <div className={`flex items-center gap-1 font-mono text-lg font-bold whitespace-nowrap ${isLate || isCompleting ? 'text-white' : 'text-zinc-300'}`}>
               <Clock01Icon size={18} className={isLate ? 'text-red-200' : 'text-zinc-500'} />
@@ -395,7 +405,9 @@ export const KDS = () => {
             </div>
           </div>
           </div>
-          <div className="relative">
+          {viewOnly ? (order.delayMinutes > 0 && (
+            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-black/25 text-white/90">Running late +{order.delayMinutes}m</span>
+          )) : <div className="relative">
             <button
               type="button"
               onClick={() => setDelayMenuFor(delayMenuFor === order.id ? null : order.id)}
@@ -414,7 +426,7 @@ export const KDS = () => {
                 ))}
               </div>
             )}
-          </div>
+          </div>}
           </div>
         </div>
       
@@ -433,7 +445,7 @@ export const KDS = () => {
           ) : (
             <div key={item.id || idx} className={`relative pl-10 pr-12 border-b border-zinc-800/80 pb-4 last:border-0 last:pb-0 ${item.menuItem?.isPackaged ? 'opacity-40' : item.readyAt ? 'opacity-60' : ''}`}>
               {/* Packaged items (water, cans…) are handed over by the floor staff: nothing to tick here */}
-              {!item.menuItem?.isPackaged && <button
+              {!item.menuItem?.isPackaged && !viewOnly && <button
                 type="button"
                 onClick={() => toggleItemReady(order, item)}
                 disabled={isCompleting || !item.id}
@@ -500,8 +512,8 @@ export const KDS = () => {
           ))}
         </div>
         
-        {/* Action Footer */}
-        <div className={`p-3 bg-zinc-950 border-t transition-colors grid grid-cols-[auto_minmax(0,1fr)] gap-2 ${isCompleting ? 'border-green-800 bg-green-950' : 'border-zinc-800'}`}>
+        {/* Action Footer (the kitchen's; waiters only watch) */}
+        {!viewOnly && <div className={`p-3 bg-zinc-950 border-t transition-colors grid grid-cols-[auto_minmax(0,1fr)] gap-2 ${isCompleting ? 'border-green-800 bg-green-950' : 'border-zinc-800'}`}>
           <button
             type="button"
             onClick={() => setRejectingOrder(order)}
@@ -526,7 +538,7 @@ export const KDS = () => {
               'MARK READY'
             )}
           </Button>
-        </div>
+        </div>}
       </div>
     );
   };
@@ -571,8 +583,14 @@ export const KDS = () => {
             </span>
           </div>
 
-          {/* Kitchen ticket printing */}
-          <div className="relative">
+          {viewOnly && (
+            <span className="px-3 py-1.5 rounded-full bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/40 text-xs font-bold" title="Waiters can watch the kitchen board; only the kitchen marks dishes ready">
+              VIEW ONLY
+            </span>
+          )}
+
+          {/* Kitchen ticket printing (not for waiters: the kitchen's own screen prints) */}
+          {!viewOnly && <div className="relative">
             <button
               type="button"
               onClick={() => setPrintPanelOpen(v => !v)}
@@ -586,6 +604,7 @@ export const KDS = () => {
             {printPanelOpen && (
               <KdsPrintPanel
                 settings={printSettings}
+                stations={printStations}
                 onChange={updatePrintSettings}
                 unprinted={unprinted}
                 storeName={storeName}
@@ -593,7 +612,7 @@ export const KDS = () => {
                 onClose={() => setPrintPanelOpen(false)}
               />
             )}
-          </div>
+          </div>}
 
           {/* Zoom Slider */}
           <div className="flex items-center gap-2 bg-zinc-800 px-3 py-1.5 rounded-lg border border-zinc-700">

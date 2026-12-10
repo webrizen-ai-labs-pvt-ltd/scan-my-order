@@ -86,8 +86,8 @@ function App() {
             <Route path="/dashboard/dues/accounts/:accountId" element={<DuesAccountPage />} />
           </Route>
 
-          {/* KDS (Kitchen + Manager/Admin) */}
-          <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER', 'KITCHEN_STAFF']} />}>
+          {/* KDS (Kitchen + Manager/Admin; waiters can watch it, view only) */}
+          <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER', 'KITCHEN_STAFF', 'WAITER']} />}>
             <Route path="/dashboard/kds" element={<KDS />} />
           </Route>
 

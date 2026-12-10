@@ -5,12 +5,13 @@ import { Button, Input, Label, Skeleton } from '@smo/ui';
 import {
   UserIcon, Shield01Icon, Delete01Icon, PlusSignIcon, Loading03Icon,
   FingerPrintIcon, LaptopIcon, WorkflowSquare03Icon, Mail01Icon, Store01Icon,
-  Building02Icon, Clock01Icon,
+  Building02Icon, Clock01Icon, PrinterIcon,
 } from 'hugeicons-react';
 import { useAuthStore } from '../store/authStore';
 import api from '../lib/api';
 import { MaintenanceJobsManager } from '../components/maintenance/maintenance-jobs-manager';
 import { PasswordForm } from '../components/password-section';
+import { DevicePrintSettings } from '../components/device-print-settings';
 import { Notice, Panel, Row, SectionNav, SectionLayout, Stat } from '../components/settings-layout';
 
 const ROLE_LABEL = {
@@ -221,6 +222,7 @@ export const Settings = () => {
   const tabs = [
     { id: 'profile', label: 'Profile', hint: 'Name, photo, email', icon: UserIcon },
     { id: 'security', label: 'Security', hint: 'Password, passkeys', icon: Shield01Icon },
+    { id: 'printing', label: 'Printing', hint: 'This device', icon: PrinterIcon },
     ...(canAutomate ? [{ id: 'automation', label: 'Automation', hint: 'Scheduled jobs', icon: WorkflowSquare03Icon }] : []),
   ];
   const active = tabs.some(t => t.id === params.get('tab')) ? params.get('tab') : 'profile';
@@ -252,6 +254,7 @@ export const Settings = () => {
       <SectionLayout nav={<SectionNav tabs={tabs} active={active} onChange={setTab} label="Settings sections" />}>
         {active === 'profile' && <ProfileTab key={user?.id} user={user} updateUser={updateUser} />}
         {active === 'security' && <SecurityTab />}
+        {active === 'printing' && <DevicePrintSettings user={user} />}
         {active === 'automation' && canAutomate && (
           <Panel title="Automation" description="Recurring jobs that keep tables, inventory and data tidy. Schedules and thresholds apply per store.">
             <div className="px-6 py-5"><MaintenanceJobsManager embedded /></div>

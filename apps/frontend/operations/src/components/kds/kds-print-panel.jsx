@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PrinterIcon, Cancel01Icon } from 'hugeicons-react';
-import { printKitchenTicket, sampleOrder } from '../../lib/kitchen-ticket';
+import { printKitchenTicket, sampleOrder, findStation } from '../../lib/kitchen-ticket';
 
 /**
  * KDS print settings for this device: auto-print, paper width, test print and catching up
  * on tickets that came in while this screen was off. Dropdown under the header's Print button.
  */
-export const KdsPrintPanel = ({ settings, onChange, unprinted, storeName, onPrintUnprinted, onClose }) => {
+export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, storeName, onPrintUnprinted, onClose }) => {
   const [showSetup, setShowSetup] = useState(false);
+  const station = findStation(stations, settings.stationId);
+  // A station a manager since deleted: this screen falls back to printing everything
+  const stationGone = Boolean(settings.stationId) && !station && stations.length > 0;
   const ref = useRef(null);
 
   // Close on outside click or Escape
@@ -47,6 +50,32 @@ export const KdsPrintPanel = ({ settings, onChange, unprinted, storeName, onPrin
           </button>
         </label>
 
+        {/* Print station: which dishes this screen's printer is for */}
+        {stations.length > 0 && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-bold">This screen prints for</span>
+            <select
+              value={station ? station.id : ''}
+              onChange={(e) => onChange({ stationId: e.target.value || null })}
+              className="h-9 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 text-sm text-zinc-100"
+            >
+              <option value="">Every dish (no station)</option>
+              {stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <span className="text-xs text-zinc-400">
+              {stationGone
+                ? 'The station this screen used was removed, so it prints every dish. Pick a station.'
+                : !station
+                  ? 'Tickets list every dish on the order.'
+                  : station.categoryIds?.length === 0
+                    ? 'This station prints no kitchen tickets.'
+                    : station.categoryIds == null
+                      ? 'Tickets list every dish on the order.'
+                      : 'Tickets list only this station’s dishes; orders with none of them don’t print here.'}
+            </span>
+          </label>
+        )}
+
         {/* Paper */}
         <div className="flex items-center justify-between gap-4">
           <span className="text-sm font-bold">Paper width</span>
@@ -71,7 +100,7 @@ export const KdsPrintPanel = ({ settings, onChange, unprinted, storeName, onPrin
 
         <button
           type="button"
-          onClick={() => printKitchenTicket(sampleOrder(), { storeName, paper: settings.paper, test: true })}
+          onClick={() => printKitchenTicket(sampleOrder(), { storeName, paper: settings.paper, test: true, stationName: station?.name })}
           className="h-10 rounded-xl border border-zinc-700 text-sm font-bold flex items-center justify-center gap-2 hover:bg-zinc-800"
         >
           <PrinterIcon size={16} /> Test print

@@ -5,6 +5,8 @@ import { Task01Icon, ShoppingCart01Icon, Restaurant01Icon } from 'hugeicons-reac
 const TABS = [
   { to: '/dashboard/waiter', end: true, label: 'Queue', Icon: Task01Icon },
   { to: '/dashboard/waiter/pos', end: false, label: 'Take Order', Icon: ShoppingCart01Icon },
+  // The kitchen board, view only for waiters: what's cooking and what's ready to take out
+  { to: '/dashboard/kds', end: true, label: 'Kitchen', Icon: Restaurant01Icon },
 ];
 
 export const Waiter = () => {
