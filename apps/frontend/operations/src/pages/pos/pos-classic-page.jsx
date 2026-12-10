@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Search01Icon, Cancel01Icon, Loading03Icon, PauseIcon, Table01Icon, ArrowDown01Icon } from 'hugeicons-react';
+import { Search01Icon, Cancel01Icon, Loading03Icon, PauseIcon, Table01Icon, ArrowDown01Icon, PlusSignIcon } from 'hugeicons-react';
 import { computeCartSubTotal, computeLineUnitPrice, computeOrderTotals } from '@smo/shared/pricing';
 import api from '../../lib/api';
 import { usePos } from './pos-layout';
@@ -405,6 +405,16 @@ export const PosClassicPage = () => {
     <div className="h-full grid grid-cols-[150px_minmax(0,1fr)_400px] xl:grid-cols-[176px_minmax(0,1fr)_440px] overflow-hidden bg-zinc-100 dark:bg-zinc-950">
       {/* Categories */}
       <nav aria-label="Categories" className="overflow-y-auto bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 py-1">
+        {/* Off-menu dish priced at the counter; the custom dish page adds it to this bill and comes back */}
+        <button
+          type="button"
+          onClick={() => navigate('/dashboard/pos/custom-dish')}
+          title="Add an off-menu dish with your own name and price"
+          className="mx-2 mt-1 mb-1.5 w-[calc(100%-1rem)] flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-2 text-left text-[13px] font-bold text-amber-900 hover:border-amber-500 hover:bg-amber-500/25 dark:text-amber-200"
+        >
+          <PlusSignIcon size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="truncate">Open Dish / Custom</span>
+        </button>
         {categories.map(cat => {
           const active = !q && activeCategory?.id === cat.id;
           return (
