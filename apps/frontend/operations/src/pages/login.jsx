@@ -413,6 +413,12 @@ export const Login = () => {
                 <b>Secure access:</b> This is a restricted system. Unauthorized access is prohibited and monitored.
               </span>
             </p>
+            <p className="mt-3 pl-6 text-xs text-zinc-500 dark:text-zinc-400">
+              By signing in you agree to the{' '}
+              <a href="https://scanmyorder.com/terms" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100">Terms of Service</a>
+              {' '}and{' '}
+              <a href="https://scanmyorder.com/privacy" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100">Privacy Policy</a>.
+            </p>
           </div>
         </div>
       </div>

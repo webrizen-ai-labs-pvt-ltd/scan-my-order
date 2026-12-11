@@ -8,7 +8,7 @@ export function Footer() {
 
   return (
     <footer className="relative border-t border-border/60 bg-background/60 backdrop-blur-xl">
-      <div className="container mx-auto grid gap-10 px-4 py-14 md:grid-cols-[1.5fr_1fr_1fr] md:px-8">
+      <div className="container mx-auto grid gap-10 [&>:first-child]:sm:col-span-3 [&>:first-child]:md:col-span-1 px-4 py-14 sm:grid-cols-3 md:grid-cols-[1.5fr_1fr_1fr_1fr] md:px-8">
         <div>
           <Brand />
           <p className="mt-4 max-w-xs text-sm text-muted-foreground text-pretty">

@@ -7,6 +7,8 @@ import { ScrollManager } from './components/scroll-manager'
 
 const PricingPage = lazy(() => import('./pages/pricing-page'))
 const ContactPage = lazy(() => import('./pages/contact-page'))
+const PrivacyPage = lazy(() => import('./pages/privacy-page'))
+const TermsPage = lazy(() => import('./pages/terms-page'))
 const NotFoundPage = lazy(() => import('./pages/not-found-page'))
 
 function App() {
@@ -26,6 +28,8 @@ function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

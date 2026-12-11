@@ -235,4 +235,20 @@ export const footerColumns = [
       { label: 'Sign in', href: links.admin },
     ],
   },
+  {
+    heading: 'Legal',
+    items: [
+      { label: 'Privacy Policy', to: '/privacy' },
+      { label: 'Terms of Service', to: '/terms' },
+      { label: 'Grievance Officer', to: '/privacy#grievance' },
+    ],
+  },
 ];
+
+// Details shown on the Privacy Policy and Terms pages
+export const legal = {
+  company: 'Webrizen AI Labs Pvt Ltd',
+  updated: '11 December 2026',
+  grievanceEmail: 'hello@webrizen.com',
+  privacyEmail: 'hello@webrizen.com',
+};

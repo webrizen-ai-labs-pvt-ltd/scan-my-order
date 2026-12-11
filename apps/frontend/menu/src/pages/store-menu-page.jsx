@@ -1541,7 +1541,9 @@ export const StoreMenuPage = () => {
                   <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
                     <div>
                       <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Your details</p>
-                      <p className="text-[11px] text-zinc-500">You'll get a pickup number. We'll only use your number about this order.</p>
+                      <p className="text-[11px] text-zinc-500">You'll get a pickup number. We'll only use your number about this order.{' '}
+                        <a href="https://scanmyorder.com/privacy" target="_blank" rel="noreferrer" className="underline underline-offset-2">Privacy</a>
+                      </p>
                     </div>
                     <label className={`flex items-center gap-2 rounded-xl border bg-zinc-50 px-3 dark:bg-zinc-950 ${phoneError ? 'border-rose-400' : 'border-zinc-200 focus-within:border-zinc-400 dark:border-zinc-700'}`}>
                       <SmartPhone01Icon size={16} className="shrink-0 text-zinc-400" />
