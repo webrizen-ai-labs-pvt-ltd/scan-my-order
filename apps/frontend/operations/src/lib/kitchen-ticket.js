@@ -6,6 +6,8 @@
  * default printer with no dialog, which is how the kitchen PC prints automatically.
  */
 
+import { printDocument, setDevicePaper } from './printing';
+
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPE_LABEL = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
 const SOURCE_LABEL = { POS: 'Counter', QR_MENU: 'QR menu' };
@@ -90,47 +92,11 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
 </body></html>`;
 }
 
-/* ---------- printing, one ticket at a time ---------- */
+/* ---------- printing ---------- */
 
-const queue = [];
-let busy = false;
-
-function printNow(html) {
-  return new Promise((resolve) => {
-    const frame = document.createElement('iframe');
-    frame.setAttribute('aria-hidden', 'true');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-    document.body.appendChild(frame);
-    const doc = frame.contentWindow.document;
-    doc.open();
-    doc.write(html);
-    doc.close();
-    // Let the ticket lay out, print, then clean up; the gap keeps back-to-back tickets separate
-    setTimeout(() => {
-      try {
-        frame.contentWindow.focus();
-        frame.contentWindow.print();
-      } finally {
-        setTimeout(() => { frame.remove(); resolve(); }, 1200);
-      }
-    }, 250);
-  });
-}
-
-async function drain() {
-  if (busy) return;
-  busy = true;
-  while (queue.length) {
-    const job = queue.shift();
-    try { await printNow(job); } catch { /* one bad ticket must not stop the rest */ }
-  }
-  busy = false;
-}
-
-/** Adds a ticket to the print queue */
+/** Prints one ticket on this device's printer (direct printer if connected, else the browser) */
 export function printKitchenTicket(order, opts) {
-  queue.push(kitchenTicketHtml(order, opts));
-  drain();
+  printDocument(kitchenTicketHtml(order, opts), { paper: opts?.paper });
 }
 
 /* ---------- print stations ---------- */
@@ -208,6 +174,8 @@ export function readPrintSettings(storeId) {
 
 export function savePrintSettings(storeId, settings) {
   try { localStorage.setItem(settingsKey(storeId), JSON.stringify(settings)); } catch { /* ignore */ }
+  // Bills printed on this device use the same roll
+  if (settings?.paper) setDevicePaper(settings.paper);
 }
 
 /** A sample order for "Test print" */

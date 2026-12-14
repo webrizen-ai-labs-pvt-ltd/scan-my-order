@@ -25,6 +25,7 @@ import { OrderDetailPage } from './pages/orders/order-detail-page';
 import { OrderInvoicePage, OrderRefundPage, OrderCancelPage } from './pages/orders/order-action-pages';
 import { InventoryPage } from './pages/inventory-page';
 import { Settings } from './pages/settings';
+import { PrinterSetup } from './pages/printer-setup';
 import { Stores } from './pages/stores';
 import { StoreCreate } from './pages/store-create';
 import { StoreEdit } from './pages/store-edit';
@@ -53,6 +54,7 @@ function App() {
           {/* Universal Dashboard Routes */}
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/dashboard/settings" element={<Settings />} />
+          <Route path="/dashboard/printer-setup" element={<PrinterSetup />} />
 
           {/* Reservations (Cashier + Waiter + Manager/Admin) */}
           <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER', 'CASHIER', 'WAITER']} />}>

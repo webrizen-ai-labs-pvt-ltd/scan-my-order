@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PrinterIcon, Cancel01Icon } from 'hugeicons-react';
 import { printKitchenTicket, sampleOrder, findStation } from '../../lib/kitchen-ticket';
+import { PrinterConnect } from '../printer-connect';
+import { Link } from 'react-router-dom';
 
 /**
  * KDS print settings for this device: auto-print, paper width, test print and catching up
@@ -49,6 +51,16 @@ export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, st
             <span className={`absolute top-1 size-5 rounded-full bg-white transition-transform ${settings.autoPrint ? 'translate-x-6' : 'translate-x-1'}`} />
           </button>
         </label>
+
+        <Link to="/dashboard/printer-setup" className="h-12 rounded-xl bg-amber-500 text-zinc-950 text-base font-black flex items-center justify-center gap-2 hover:bg-amber-400">
+          <PrinterIcon size={18} /> Set up printer, step by step
+        </Link>
+
+        {/* Direct printer (Bluetooth / USB): no dialog, no driver */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-bold">Printer</span>
+          <PrinterConnect dark />
+        </div>
 
         {/* Print station: which dishes this screen's printer is for */}
         {stations.length > 0 && (

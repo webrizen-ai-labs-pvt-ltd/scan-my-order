@@ -14,6 +14,7 @@
     "@smo/ui": "^0.1.0",
     "@xyflow/react": "^12.11.5",
     "axios": "^1.19.0",
+    "html2canvas": "^1.4.1",
     "hugeicons-react": "^0.4.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",

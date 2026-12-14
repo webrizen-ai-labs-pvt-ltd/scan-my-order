@@ -5,6 +5,19 @@ import api from '../lib/api';
 import { readPrintSettings, savePrintSettings, printKitchenTicket, sampleOrder, findStation } from '../lib/kitchen-ticket';
 import { loadPrintStations } from '../lib/use-print-stations';
 import { Panel, Row } from './settings-layout';
+import { PrinterConnect } from './printer-connect';
+import { Link } from 'react-router-dom';
+
+/** On/off switch row */
+const Toggle = ({ checked, onChange, title, hint }) => (
+  <label className="flex items-start justify-between gap-4 rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-2.5 max-w-xl cursor-pointer">
+    <span>
+      <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100">{title}</span>
+      <span className="block text-xs text-zinc-500">{hint}</span>
+    </span>
+    <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-emerald-600" checked={checked} onChange={e => onChange(e.target.checked)} />
+  </label>
+);
 
 const selectCls = 'h-9 w-full max-w-sm rounded-md border border-zinc-300 dark:border-zinc-700 bg-transparent px-2.5 text-sm';
 
@@ -54,6 +67,16 @@ export const DevicePrintSettings = ({ user }) => {
         </Row>
       )}
 
+      <Row label="Easy setup" hint="Answer 4 simple questions and print a test. Best for first-time setup.">
+        <Link to="/dashboard/printer-setup" className="inline-flex h-11 items-center gap-2 rounded-lg bg-zinc-900 px-5 text-sm font-bold text-white hover:bg-zinc-700 dark:bg-amber-500 dark:text-zinc-950">
+          <PrinterIcon size={16} /> Set up printer, step by step
+        </Link>
+      </Row>
+
+      <Row label="Printer" hint="Connect a Bluetooth or USB receipt printer to print with no dialog. Without one, this device prints to its default printer.">
+        <PrinterConnect />
+      </Row>
+
       <Row label="Print station" hint="Which kitchen tickets this device's printer gets. Managers add stations under Store settings → Printers.">
         {stations == null ? <p className="text-sm text-zinc-500">Loading…</p>
           : stations.length === 0 ? <p className="text-sm text-zinc-500">This store has no print stations, so kitchen tickets list every dish.</p>
@@ -71,6 +94,23 @@ export const DevicePrintSettings = ({ user }) => {
               )}
             </div>
           )}
+      </Row>
+
+      <Row label="Auto-print on this POS" hint="For the counter: prints by itself, no button press. Keep the POS open.">
+        <div className="flex flex-col gap-2">
+          <Toggle
+            checked={Boolean(settings.posAutoKot)}
+            onChange={(v) => change({ posAutoKot: v })}
+            title="Kitchen tickets when an order is confirmed"
+            hint="This station’s dishes, as soon as an order reaches the kitchen (QR, waiter and other counters)."
+          />
+          <Toggle
+            checked={Boolean(settings.posAutoBill)}
+            onChange={(v) => change({ posAutoBill: v })}
+            title="Bill when a QR order is paid"
+            hint="Prints the guest’s bill once their online or UPI payment is confirmed."
+          />
+        </div>
       </Row>
 
       <Row label="Paper width" hint="The roll in this device's thermal printer.">

@@ -11,6 +11,8 @@ import {
 } from 'hugeicons-react';
 import api from '../../lib/api';
 import { useAuthStore } from '../../store/authStore';
+import { usePosAutoPrint } from '../../components/pos/pos-auto-print';
+import { PrinterPill } from '../../components/printer-connect';
 import { usePosCartStore } from '../../store/pos-cart-store';
 import { usePosStoreData } from '../../hooks/use-pos-store-data';
 import { useStoreStream } from '../../hooks/use-store-stream';
@@ -154,6 +156,17 @@ export const PosLayout = () => {
   }), [subscribe, refreshTables]);
 
   const store = data.store || user?.store || null;
+
+  /* Counter auto-print (kitchen tickets, paid QR bills), switched on per device in Settings → Printing */
+  usePosAutoPrint({ storeId: selectedStoreId, store, subscribe, userId: user?.id });
+
+  /* A printer that failed: say so instead of failing silently */
+  useEffect(() => {
+    const onError = (e) => toast(e.detail?.message || 'Printing failed', 'error');
+    window.addEventListener('smo-print-error', onError);
+    return () => window.removeEventListener('smo-print-error', onError);
+  }, [toast]);
+
   const outletContext = useMemo(
     () => ({ storeId: selectedStoreId, store, data, subscribe, toast, token }),
     [selectedStoreId, store, data, subscribe, toast, token]
@@ -227,6 +240,7 @@ export const PosLayout = () => {
         </nav>
 
         <div className="flex items-center justify-end gap-4 min-w-0 text-xs text-stone-500 dark:text-zinc-400">
+          <PrinterPill storeId={selectedStoreId} />
           <span className="hidden md:inline whitespace-nowrap">
             <strong className="font-semibold tabular-nums text-stone-900 dark:text-zinc-100">{stats?.totalToday ?? '–'}</strong> orders today
           </span>

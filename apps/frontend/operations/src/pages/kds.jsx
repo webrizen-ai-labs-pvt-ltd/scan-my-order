@@ -125,6 +125,13 @@ export const KDS = () => {
     initAudioUnlock();
   }, []);
 
+  // A printer that failed: say so on the board
+  useEffect(() => {
+    const onError = (e) => showToast(e.detail?.message || 'Printing failed', 'error');
+    window.addEventListener('smo-print-error', onError);
+    return () => window.removeEventListener('smo-print-error', onError);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (selectedStoreId) setPrintSettings(readPrintSettings(selectedStoreId));
   }, [selectedStoreId]);

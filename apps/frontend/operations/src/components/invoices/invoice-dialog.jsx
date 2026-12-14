@@ -4,7 +4,7 @@ import { Cancel01Icon, PrinterIcon, Mail01Icon, Building02Icon, Loading03Icon, C
 import { validateGstin } from '@smo/shared/gst';
 import api from '../../lib/api';
 import { InvoiceDocument } from './invoice-document';
-import { printReceipt } from '../../lib/print-receipt';
+import { printFullPage } from '../../lib/print-receipt';
 
 const errorText = (err, fallback) => err?.response?.data?.error?.message || err?.message || fallback;
 
@@ -250,7 +250,7 @@ export const InvoiceDialog = ({ storeId, orderId, invoiceId, startWithCorporate 
 
         {invoice && mode === 'view' && (
           <div className="px-5 py-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => printReceipt(docRef.current)}><PrinterIcon size={15} className="mr-1.5" /> Print / PDF</Button>
+            <Button variant="outline" size="sm" onClick={() => printFullPage(docRef.current)}><PrinterIcon size={15} className="mr-1.5" /> Print / PDF</Button>
             <div className="flex items-center gap-1">
               <input
                 type="email"
