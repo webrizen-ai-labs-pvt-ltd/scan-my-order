@@ -1,10 +1,11 @@
 /**
  * One way out for every printed page (kitchen tickets and bills):
- *  - a printer connected on this device (Bluetooth / USB) prints directly, no dialog;
- *  - otherwise the browser prints to the device's default printer (silently with --kiosk-printing).
- * If a direct print fails, it falls back to the browser and tells the screen why.
+ *  - every printer added on this device whose role matches prints it, all at the same time
+ *    (Bluetooth / USB directly with no dialog, "this computer's printer" through the print window);
+ *  - with no printers added, the browser prints to the device's default printer.
+ * If a direct print fails, that printer's page goes to the print window and the screen says why.
  */
-import { printHtmlDirect, status as directStatus } from './direct-printer';
+import { listPrinters, printHtmlTo } from './direct-printer';
 
 const PAPER_KEY = 'smo_device_paper';
 
@@ -82,19 +83,44 @@ export function browserPrint(html) {
   drain();
 }
 
-/**
- * Prints a full HTML document on this device's printer.
- * @param {string} html
- * @param {{ paper?: 58|80 }} [opts]
- */
-export function printDocument(html, { paper } = {}) {
-  const width = paper || devicePaper();
-  if (directStatus().kind) {
-    printHtmlDirect(html, width).catch((err) => {
-      reportError(`${directStatus().name || 'Printer'}: ${err?.message || 'print failed'}. Printing with the browser instead.`);
-      browserPrint(html);
-    });
+/** Prints on one printer from this device's list */
+function printOn(printer, html) {
+  if (printer.kind === 'SYSTEM') {
+    browserPrint(html);
     return;
   }
-  browserPrint(html);
+  printHtmlTo(printer.id, html, printer.paper).catch((err) => {
+    reportError(`${printer.name}: ${err?.message || 'print failed'}. Printing with the print window instead.`);
+    browserPrint(html);
+  });
+}
+
+/**
+ * Prints on every printer of this device that has the role, at the same time.
+ * @param {'kot'|'bills'} role
+ * @param {(printer: { paper: 58|80, stationId?: string|null } | null) => string|null} build the page for one
+ *   printer (null = nothing for it); called with null when no printer has the role (print window)
+ * @returns {number} pages sent
+ */
+export function printForRole(role, build) {
+  const printers = listPrinters().filter(p => p[role]);
+  if (!printers.length) {
+    const html = build(null);
+    if (html) browserPrint(html);
+    return html ? 1 : 0;
+  }
+  let sent = 0;
+  for (const p of printers) {
+    const html = build(p);
+    if (!html) continue;
+    printOn(p, html);
+    sent += 1;
+  }
+  return sent;
+}
+
+/** Test page on one printer */
+export function printOnPrinter(printerId, html) {
+  const p = listPrinters().find(x => x.id === printerId);
+  if (p) printOn(p, html);
 }

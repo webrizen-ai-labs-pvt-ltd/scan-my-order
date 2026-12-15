@@ -13,9 +13,6 @@ import html2canvas from 'html2canvas';
 /** Printable dots across the roll at 203 dpi */
 export const PAPER_DOTS = { 58: 384, 80: 576 };
 
-/** Printable width inside the roll, in mm; matches PAPER in kitchen-ticket.js */
-export const PAPER_BODY_MM = { 58: 48, 80: 72 };
-
 // Services cheap Bluetooth receipt printers expose (the write characteristic is found inside)
 const BLE_SERVICES = [
   '000018f0-0000-1000-8000-00805f9b34fb',
@@ -28,33 +25,85 @@ const BLE_SERVICES = [
   '0000ffb0-0000-1000-8000-00805f9b34fb',
 ];
 
-const SAVED_KEY = 'smo_direct_printer';
+const SAVED_KEY = 'smo_printers';
+const LEGACY_KEY = 'smo_direct_printer';
 
 export const bluetoothSupported = () => typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
 export const serialSupported = () => typeof navigator !== 'undefined' && Boolean(navigator.serial);
 
-/* ---------- connection state (one printer per device) ---------- */
+/* ---------- this device's printers ---------- */
 
-let link = null; // { kind: 'BLUETOOTH'|'SERIAL', name, write(bytes) }
+/**
+ * Every printer this device prints to, saved in this browser:
+ * { id, kind: 'BLUETOOTH'|'SERIAL'|'SYSTEM', name, paper: 58|80,
+ *   kot: boolean, stationId: string|null (null = every dish), bills: boolean,
+ *   btId?, vendor?, product? }
+ * SYSTEM is the computer's default printer, through the browser's print window.
+ * When a job comes, every printer whose role matches prints it at the same time.
+ */
+const links = new Map(); // printer id -> { write(bytes), close() }
 const listeners = new Set();
-const emit = () => listeners.forEach(fn => { try { fn(status()); } catch { /* ignore */ } });
+const emit = () => listeners.forEach(fn => { try { fn(listPrinters()); } catch { /* ignore */ } });
 
-/** { connected, kind, name } */
-export function status() {
-  const saved = readSaved();
-  return { connected: Boolean(link), kind: link?.kind || saved?.kind || null, name: link?.name || saved?.name || null };
+const newId = () => `p_${Math.random().toString(36).slice(2, 10)}`;
+
+function readSaved() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SAVED_KEY) || 'null');
+    if (Array.isArray(list)) return list;
+    // One printer saved by the earlier version: keep it, printing everything
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null');
+    if (legacy?.kind) {
+      const migrated = [{
+        id: newId(), kind: legacy.kind, name: legacy.name || 'Printer', btId: legacy.id, vendor: legacy.vendor, product: legacy.product,
+        paper: Number(localStorage.getItem('smo_device_paper')) === 58 ? 58 : 80, kot: true, stationId: null, bills: true,
+      }];
+      localStorage.setItem(SAVED_KEY, JSON.stringify(migrated));
+      localStorage.removeItem(LEGACY_KEY);
+      return migrated;
+    }
+  } catch { /* fall through */ }
+  return [];
+}
+function writeSaved(list) {
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+  emit();
 }
 
-export function onStatusChange(fn) {
+/** This device's printers, each with `connected` (SYSTEM is always ready) */
+export function listPrinters() {
+  return readSaved().map(p => ({ ...p, connected: p.kind === 'SYSTEM' || links.has(p.id) }));
+}
+
+export function onPrintersChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
-function readSaved() {
-  try { return JSON.parse(localStorage.getItem(SAVED_KEY) || 'null'); } catch { return null; }
+/** Changes a printer's name, paper or what it prints */
+export function updatePrinter(id, changes) {
+  writeSaved(readSaved().map(p => (p.id === id ? { ...p, ...changes, id: p.id, kind: p.kind } : p)));
 }
-function save(info) {
-  try { info ? localStorage.setItem(SAVED_KEY, JSON.stringify(info)) : localStorage.removeItem(SAVED_KEY); } catch { /* ignore */ }
+
+/** Forgets a printer (and disconnects it) */
+export async function removePrinter(id) {
+  const link = links.get(id);
+  links.delete(id);
+  writeSaved(readSaved().filter(p => p.id !== id));
+  try { await link?.close(); } catch { /* already gone */ }
+}
+
+/** Adds the computer's default printer (print window) to the list, once */
+export function addSystemPrinter(roles = {}) {
+  const list = readSaved();
+  const existing = list.find(p => p.kind === 'SYSTEM');
+  if (existing) {
+    updatePrinter(existing.id, roles);
+    return existing.id;
+  }
+  const p = { id: newId(), kind: 'SYSTEM', name: 'This computer’s printer', paper: 80, kot: true, stationId: null, bills: true, ...roles };
+  writeSaved([...list, p]);
+  return p.id;
 }
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -71,7 +120,7 @@ async function findWritable(server) {
   return null;
 }
 
-async function openBluetooth(device) {
+async function openBluetooth(printerId, device) {
   const server = await device.gatt.connect();
   const ch = await findWritable(server);
   if (!ch) {
@@ -79,10 +128,10 @@ async function openBluetooth(device) {
     throw new Error("This Bluetooth device doesn't accept print data. Is it a receipt printer?");
   }
   const noResponse = ch.properties.writeWithoutResponse;
-  device.addEventListener('gattserverdisconnected', () => { if (link?.device === device) { link = null; emit(); } }, { once: true });
-  link = {
-    kind: 'BLUETOOTH',
-    name: device.name || 'Bluetooth printer',
+  device.addEventListener('gattserverdisconnected', () => {
+    if (links.get(printerId)?.device === device) { links.delete(printerId); emit(); }
+  }, { once: true });
+  links.set(printerId, {
     device,
     async write(bytes) {
       // Small chunks with short pauses: cheap printers have tiny buffers and drop data sent too fast
@@ -93,90 +142,106 @@ async function openBluetooth(device) {
         if (noResponse && (i / size) % 20 === 19) await sleep(30);
       }
     },
-  };
-  save({ kind: 'BLUETOOTH', id: device.id, name: link.name });
+    close: async () => device.gatt.disconnect(),
+  });
   emit();
 }
 
-/** Asks the user to pick a Bluetooth printer (must run from a click) */
-export async function connectBluetooth() {
+/**
+ * Asks the user to pick a Bluetooth printer (must run from a click) and adds it to this device.
+ * @param {string} [printerId] reconnect this saved printer instead of adding a new one
+ * @returns {Promise<string>} the printer's id
+ */
+export async function connectBluetooth(printerId, roles = {}) {
   if (!bluetoothSupported()) throw new Error('This browser has no Bluetooth printing. Use Chrome on Android or Windows.');
   const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
-  await openBluetooth(device);
+  const list = readSaved();
+  // The same printer picked again: reuse its entry and settings
+  const existing = list.find(p => p.id === printerId) || list.find(p => p.kind === 'BLUETOOTH' && p.btId === device.id);
+  const id = existing?.id || newId();
+  await openBluetooth(id, device);
+  if (existing) updatePrinter(id, { btId: device.id, name: device.name || existing.name, ...roles });
+  else writeSaved([...readSaved(), { id, kind: 'BLUETOOTH', name: device.name || 'Bluetooth printer', btId: device.id, paper: 58, kot: true, stationId: null, bills: true, ...roles }]);
+  return id;
 }
 
 /* ---------- USB serial ---------- */
 
-async function openSerial(port) {
+async function openSerial(printerId, port) {
   if (!port.readable) await port.open({ baudRate: 9600 });
-  const info = port.getInfo?.() || {};
-  link = {
-    kind: 'SERIAL',
-    name: 'USB printer',
+  links.set(printerId, {
     port,
     async write(bytes) {
       const writer = port.writable.getWriter();
       try { await writer.write(bytes); } finally { writer.releaseLock(); }
     },
-  };
-  save({ kind: 'SERIAL', vendor: info.usbVendorId, product: info.usbProductId, name: link.name });
+    close: async () => port.close(),
+  });
   emit();
 }
 
-/** Asks the user to pick a USB serial printer (must run from a click) */
-export async function connectSerial() {
+/** Asks the user to pick a USB serial printer (must run from a click) and adds it to this device */
+export async function connectSerial(printerId, roles = {}) {
   if (!serialSupported()) throw new Error('This browser has no USB printing. Use Chrome or Edge on a computer.');
   const port = await navigator.serial.requestPort();
-  await openSerial(port);
+  const info = port.getInfo?.() || {};
+  const list = readSaved();
+  const existing = list.find(p => p.id === printerId)
+    || list.find(p => p.kind === 'SERIAL' && p.vendor === info.usbVendorId && p.product === info.usbProductId && !links.has(p.id));
+  const id = existing?.id || newId();
+  await openSerial(id, port);
+  if (existing) updatePrinter(id, { vendor: info.usbVendorId, product: info.usbProductId, ...roles });
+  else writeSaved([...readSaved(), { id, kind: 'SERIAL', name: `USB printer${list.some(p => p.kind === 'SERIAL') ? ` ${list.filter(p => p.kind === 'SERIAL').length + 1}` : ''}`, vendor: info.usbVendorId, product: info.usbProductId, paper: 80, kot: true, stationId: null, bills: true, ...roles }]);
+  return id;
 }
 
-/* ---------- reconnect after a reload, forget ---------- */
+/** Asks again for a saved printer that lost its connection (must run from a click) */
+export function reconnectWithPicker(printer) {
+  return printer.kind === 'SERIAL' ? connectSerial(printer.id) : connectBluetooth(printer.id);
+}
 
-let reconnecting = null;
+/* ---------- reconnect after a reload, without asking ---------- */
 
-/** Reconnects to the printer this device used before, without asking, where the browser allows it */
-export function reconnect() {
-  if (link) return Promise.resolve(true);
-  if (reconnecting) return reconnecting;
-  const saved = readSaved();
-  if (!saved) return Promise.resolve(false);
-  reconnecting = (async () => {
+const reconnecting = new Map();
+
+/** Reconnects one saved printer where the browser allows it without a picker */
+function reconnectOne(p) {
+  if (p.kind === 'SYSTEM' || links.has(p.id)) return Promise.resolve(true);
+  if (reconnecting.has(p.id)) return reconnecting.get(p.id);
+  const job = (async () => {
     try {
-      if (saved.kind === 'BLUETOOTH' && navigator.bluetooth?.getDevices) {
-        const device = (await navigator.bluetooth.getDevices()).find(d => d.id === saved.id);
+      if (p.kind === 'BLUETOOTH' && navigator.bluetooth?.getDevices) {
+        const device = (await navigator.bluetooth.getDevices()).find(d => d.id === p.btId);
         if (!device) return false;
-        await openBluetooth(device);
+        await openBluetooth(p.id, device);
         return true;
       }
-      if (saved.kind === 'SERIAL' && navigator.serial?.getPorts) {
-        const ports = await navigator.serial.getPorts();
-        const port = ports.find(p => {
-          const i = p.getInfo?.() || {};
-          return i.usbVendorId === saved.vendor && i.usbProductId === saved.product;
+      if (p.kind === 'SERIAL' && navigator.serial?.getPorts) {
+        const taken = new Set([...links.values()].map(l => l.port).filter(Boolean));
+        const ports = (await navigator.serial.getPorts()).filter(x => !taken.has(x));
+        const port = ports.find(x => {
+          const i = x.getInfo?.() || {};
+          return i.usbVendorId === p.vendor && i.usbProductId === p.product;
         }) || ports[0];
         if (!port) return false;
-        await openSerial(port);
+        await openSerial(p.id, port);
         return true;
       }
       return false;
     } catch {
       return false;
     } finally {
-      reconnecting = null;
+      reconnecting.delete(p.id);
     }
   })();
-  return reconnecting;
+  reconnecting.set(p.id, job);
+  return job;
 }
 
-export async function disconnect() {
-  const current = link;
-  link = null;
-  save(null);
-  try {
-    if (current?.kind === 'BLUETOOTH') current.device.gatt.disconnect();
-    if (current?.kind === 'SERIAL') await current.port.close();
-  } catch { /* already gone */ }
-  emit();
+/** Reconnects every saved printer it can; resolves to the printers still not connected */
+export async function reconnectAll() {
+  await Promise.all(readSaved().map(reconnectOne));
+  return listPrinters().filter(p => !p.connected);
 }
 
 /* ---------- drawing a ticket ---------- */
@@ -262,20 +327,23 @@ export function canvasToEscPos(canvas) {
   return out;
 }
 
-/* ---------- printing, one job at a time ---------- */
+/* ---------- printing: each printer has its own queue, so printers work at the same time ---------- */
 
-let chain = Promise.resolve();
+const chains = new Map(); // printer id -> Promise
 
 /**
- * Prints an HTML document straight to the connected printer.
- * Rejects when no printer is connected or the print fails, so callers can fall back.
+ * Prints an HTML document on one connected printer (not SYSTEM).
+ * Rejects when it can't connect or the print fails, so callers can fall back.
  */
-export function printHtmlDirect(html, paper = 80) {
-  const job = chain.then(async () => {
-    if (!link && !(await reconnect())) throw new Error('No printer connected');
+export function printHtmlTo(printerId, html, paper = 80) {
+  const prev = chains.get(printerId) || Promise.resolve();
+  const job = prev.then(async () => {
+    const p = readSaved().find(x => x.id === printerId);
+    if (!p) throw new Error('Printer removed');
+    if (!links.has(printerId) && !(await reconnectOne(p))) throw new Error('Not connected');
     const canvas = await renderHtmlToCanvas(html, paper);
-    await link.write(canvasToEscPos(canvas));
+    await links.get(printerId).write(canvasToEscPos(canvas));
   });
-  chain = job.catch(() => {});
+  chains.set(printerId, job.catch(() => {}));
   return job;
 }

@@ -1,4 +1,4 @@
-import { printDocument, devicePaper, browserPrint } from './printing';
+import { printForRole, devicePaper, browserPrint } from './printing';
 
 // Page and printable width for each roll; the rest is the printer's unprintable margin
 const ROLL = {
@@ -51,8 +51,8 @@ export function receiptHtml(node, paper = 80) {
  */
 export function printReceipt(node, { paper } = {}) {
   if (!node) return;
-  const width = paper || devicePaper();
-  printDocument(receiptHtml(node, width), { paper: width });
+  // Every bill printer on this device prints it at the same time; none added = the print window
+  printForRole('bills', (p) => receiptHtml(node, p?.paper || paper || devicePaper()));
 }
 
 /**

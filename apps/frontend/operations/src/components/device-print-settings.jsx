@@ -5,7 +5,7 @@ import api from '../lib/api';
 import { readPrintSettings, savePrintSettings, printKitchenTicket, sampleOrder, findStation } from '../lib/kitchen-ticket';
 import { loadPrintStations } from '../lib/use-print-stations';
 import { Panel, Row } from './settings-layout';
-import { PrinterConnect } from './printer-connect';
+import { PrinterConnect, usePrinters } from './printer-connect';
 import { Link } from 'react-router-dom';
 
 /** On/off switch row */
@@ -54,6 +54,7 @@ export const DevicePrintSettings = ({ user }) => {
     return next;
   });
 
+  const printers = usePrinters();
   const station = findStation(stations, settings.stationId);
   const storeName = stores?.find(s => s.id === storeId)?.name || '';
 
@@ -73,11 +74,12 @@ export const DevicePrintSettings = ({ user }) => {
         </Link>
       </Row>
 
-      <Row label="Printer" hint="Connect a Bluetooth or USB receipt printer to print with no dialog. Without one, this device prints to its default printer.">
-        <PrinterConnect />
+      <Row label="Printers" hint="Add every printer this device uses. They all print at the same time; tick what each one prints.">
+        <PrinterConnect stations={stations || []} storeName={storeName} />
       </Row>
 
-      <Row label="Print station" hint="Which kitchen tickets this device's printer gets. Managers add stations under Store settings → Printers.">
+      {/* With no printers added, the print window prints: these say what and on which roll */}
+      {!printers.length && <Row label="Print station" hint="Which kitchen tickets this device's printer gets. Managers add stations under Store settings → Printers.">
         {stations == null ? <p className="text-sm text-zinc-500">Loading…</p>
           : stations.length === 0 ? <p className="text-sm text-zinc-500">This store has no print stations, so kitchen tickets list every dish.</p>
           : (
@@ -94,7 +96,7 @@ export const DevicePrintSettings = ({ user }) => {
               )}
             </div>
           )}
-      </Row>
+      </Row>}
 
       <Row label="Auto-print on this POS" hint="For the counter: prints by itself, no button press. Keep the POS open.">
         <div className="flex flex-col gap-2">
@@ -113,6 +115,7 @@ export const DevicePrintSettings = ({ user }) => {
         </div>
       </Row>
 
+      {!printers.length && <>
       <Row label="Paper width" hint="The roll in this device's thermal printer.">
         <div className="flex items-center gap-1" role="radiogroup" aria-label="Paper width">
           {[80, 58].map(w => (
@@ -132,6 +135,7 @@ export const DevicePrintSettings = ({ user }) => {
           <PrinterIcon size={14} className="mr-1.5" /> Test print
         </Button>
       </Row>
+      </>}
     </Panel>
   );
 };

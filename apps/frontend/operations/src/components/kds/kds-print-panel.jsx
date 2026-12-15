@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PrinterIcon, Cancel01Icon } from 'hugeicons-react';
 import { printKitchenTicket, sampleOrder, findStation } from '../../lib/kitchen-ticket';
-import { PrinterConnect } from '../printer-connect';
+import { PrinterConnect, usePrinters } from '../printer-connect';
 import { Link } from 'react-router-dom';
 
 /**
@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
  */
 export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, storeName, onPrintUnprinted, onClose }) => {
   const [showSetup, setShowSetup] = useState(false);
+  const printers = usePrinters();
   const station = findStation(stations, settings.stationId);
   // A station a manager since deleted: this screen falls back to printing everything
   const stationGone = Boolean(settings.stationId) && !station && stations.length > 0;
@@ -58,12 +59,12 @@ export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, st
 
         {/* Direct printer (Bluetooth / USB): no dialog, no driver */}
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-bold">Printer</span>
-          <PrinterConnect dark />
+          <span className="text-sm font-bold">Printers on this screen</span>
+          <PrinterConnect dark stations={stations} storeName={storeName} />
         </div>
 
-        {/* Print station: which dishes this screen's printer is for */}
-        {stations.length > 0 && (
+        {/* No printers added: the print window prints, for this station and roll */}
+        {!printers.length && stations.length > 0 && (
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-bold">This screen prints for</span>
             <select
@@ -89,7 +90,7 @@ export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, st
         )}
 
         {/* Paper */}
-        <div className="flex items-center justify-between gap-4">
+        {!printers.length && <div className="flex items-center justify-between gap-4">
           <span className="text-sm font-bold">Paper width</span>
           <div className="flex items-center gap-0.5 rounded-lg border border-zinc-700 p-0.5" role="radiogroup" aria-label="Paper width">
             {[80, 58].map(w => (
@@ -99,7 +100,7 @@ export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, st
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
         {unprinted.length > 0 && (
           <div className="rounded-xl border border-amber-700/60 bg-amber-950/40 px-3 py-2.5 flex items-center justify-between gap-3">

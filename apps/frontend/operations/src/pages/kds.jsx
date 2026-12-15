@@ -9,7 +9,7 @@ import { KitchenRejectDialog } from '../components/kds/kitchen-reject-dialog';
 import { KdsPrintPanel } from '../components/kds/kds-print-panel';
 import { subscribeStore } from '../lib/live-stream';
 import { orderPlaceLabel, orderGuestLabel } from '../lib/order-place';
-import { printStationTicket, ticketForStation, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
+import { printStationTicket, printsHere, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
 import { usePrintStations } from '../lib/use-print-stations';
 
 /** 12m · 4h 46m · 2d 3h — compact wait time for kitchen tickets */
@@ -175,8 +175,8 @@ export const KDS = () => {
 
   // Tickets on the board that this device hasn't printed (e.g. came in while it was off)
   const unprinted = useMemo(
-    () => (printSettings.autoPrint && !viewOnly ? orders.filter(o => !wasPrinted(selectedStoreId, o.id) && ticketForStation(o, myStation)) : []),
-    [orders, printSettings.autoPrint, selectedStoreId, printedVersion, myStation, viewOnly] // eslint-disable-line react-hooks/exhaustive-deps
+    () => (printSettings.autoPrint && !viewOnly ? orders.filter(o => !wasPrinted(selectedStoreId, o.id) && printsHere(o, { stations: printStations, settings: printSettings })) : []),
+    [orders, printSettings, selectedStoreId, printedVersion, printStations, viewOnly] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   useEffect(() => { ordersRef.current = orders; }, [orders]);

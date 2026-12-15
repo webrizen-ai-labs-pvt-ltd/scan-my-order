@@ -6,7 +6,8 @@
  * default printer with no dialog, which is how the kitchen PC prints automatically.
  */
 
-import { printDocument, setDevicePaper } from './printing';
+import { printForRole, setDevicePaper, devicePaper } from './printing';
+import { listPrinters } from './direct-printer';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPE_LABEL = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
@@ -95,8 +96,9 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
 /* ---------- printing ---------- */
 
 /** Prints one ticket on this device's printer (direct printer if connected, else the browser) */
-export function printKitchenTicket(order, opts) {
-  printDocument(kitchenTicketHtml(order, opts), { paper: opts?.paper });
+/** Prints the whole ticket on every kitchen-ticket printer of this device (test prints, reprints) */
+export function printKitchenTicket(order, opts = {}) {
+  printForRole('kot', (p) => kitchenTicketHtml(order, { ...opts, paper: p?.paper || opts.paper || devicePaper() }));
 }
 
 /* ---------- print stations ---------- */
@@ -127,11 +129,23 @@ export function ticketForStation(order, station) {
  * @returns {boolean} whether a ticket was sent to the printer
  */
 export function printStationTicket(order, { stations, settings, storeName, reprint = false }) {
-  const station = findStation(stations, settings?.stationId);
-  const ticket = ticketForStation(order, station);
-  if (!ticket) return false;
-  printKitchenTicket(ticket, { storeName, paper: settings?.paper, reprint, stationName: station?.name });
-  return true;
+  // Each kitchen-ticket printer on this device prints its own station's share, at the same time.
+  // With no printers added, the device's station decides and the print window prints it.
+  const sent = printForRole('kot', (p) => {
+    const station = findStation(stations, p ? p.stationId : settings?.stationId);
+    const ticket = ticketForStation(order, station);
+    return ticket
+      ? kitchenTicketHtml(ticket, { storeName, paper: p?.paper || settings?.paper || 80, reprint, stationName: station?.name })
+      : null;
+  });
+  return sent > 0;
+}
+
+/** Whether any printer on this device would print part of this order (for "not printed yet" counts) */
+export function printsHere(order, { stations, settings }) {
+  const printers = listPrinters().filter(p => p.kot);
+  if (!printers.length) return Boolean(ticketForStation(order, findStation(stations, settings?.stationId)));
+  return printers.some(p => ticketForStation(order, findStation(stations, p.stationId)));
 }
 
 /* ---------- what this device has already printed ---------- */

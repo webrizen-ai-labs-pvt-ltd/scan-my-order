@@ -6,11 +6,13 @@ import {
 } from 'hugeicons-react';
 import api from '../lib/api';
 import { useAuthStore } from '../store/authStore';
-import { readPrintSettings, savePrintSettings, printKitchenTicket, sampleOrder } from '../lib/kitchen-ticket';
-import { printReceipt } from '../lib/print-receipt';
+import { readPrintSettings, savePrintSettings, kitchenTicketHtml, sampleOrder } from '../lib/kitchen-ticket';
+import { receiptHtml } from '../lib/print-receipt';
+import { printOnPrinter } from '../lib/printing';
+import { usePrinters } from '../components/printer-connect';
 import { loadPrintStations } from '../lib/use-print-stations';
 import {
-  connectBluetooth, connectSerial, disconnect, status as printerStatus, bluetoothSupported, serialSupported,
+  connectBluetooth, connectSerial, addSystemPrinter, updatePrinter, removePrinter, bluetoothSupported, serialSupported,
 } from '../lib/direct-printer';
 import { downloadPrintShortcut } from '../lib/print-shortcut';
 
@@ -68,8 +70,9 @@ function sampleBillNode(storeName) {
 /* ---------- the page ---------- */
 
 /**
- * Printer setup, step by step, for one device: what this screen is (kitchen / counter), how the
- * printer is connected, the roll size, and a test print. Each answer sets the right options.
+ * Printer setup, step by step: what the printer is for (a kitchen station / bills), how it is
+ * connected, the roll size, and a test print. Each pass adds one printer to this device; a device
+ * can have several, and every one prints at the same time.
  */
 export const PrinterSetup = () => {
   const navigate = useNavigate();
@@ -81,13 +84,15 @@ export const PrinterSetup = () => {
 
   // Answers
   const [place, setPlace] = useState(null); // { kind: 'KITCHEN'|'COUNTER', stationId, name }
-  const [kitchenHasPrinter, setKitchenHasPrinter] = useState(null); // counter only
+  const [kitchenHasPrinter, setKitchenHasPrinter] = useState(null); // bills printer: false = it prints kitchen tickets too
   const [via, setVia] = useState(null); // 'BLUETOOTH' | 'USB' | 'SYSTEM'
   const [paper, setPaper] = useState(80);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [printer, setPrinter] = useState(printerStatus());
+  const printers = usePrinters();
+  const [printerId, setPrinterId] = useState(null); // the printer this pass added
+  const printer = printers.find(p => p.id === printerId) || { connected: false, kind: null };
   const [testState, setTestState] = useState('idle'); // idle | sent | failed
 
   useEffect(() => {
@@ -119,32 +124,39 @@ export const PrinterSetup = () => {
   const go = (next) => { setError(''); setStep(next); window.scrollTo({ top: 0 }); };
   const back = () => go(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]);
 
-  /** Saves every answer as this device's print settings */
+  // What this printer prints, from the first answer
+  const roles = () => (place?.kind === 'KITCHEN'
+    ? { kot: true, stationId: place.stationId, bills: false }
+    : { bills: true, kot: kitchenHasPrinter === false, stationId: null });
+
+  /** Turns on auto-printing for what this device's printers do (never turns any off) */
   const saveAll = () => {
     const prev = readPrintSettings(storeId);
-    const counterPrintsKot = place?.kind === 'COUNTER' && kitchenHasPrinter === false;
+    const r = roles();
+    const kitchenRole = place?.kind === 'KITCHEN';
     savePrintSettings(storeId, {
       ...prev,
       setupDone: true,
       paper,
-      // Kitchen: the KDS prints new orders by itself
-      autoPrint: place?.kind === 'KITCHEN',
-      stationId: place?.kind === 'KITCHEN'
-        ? place.stationId
-        : counterPrintsKot ? null : (billsOnlyStation?.id || null),
-      // Counter: bills when QR orders are paid; kitchen tickets only when the kitchen has no printer
-      posAutoBill: place?.kind === 'COUNTER',
-      posAutoKot: counterPrintsKot,
+      // Kitchen tickets print by themselves on the kitchen screen and on the POS, whichever is open
+      autoPrint: Boolean(prev.autoPrint || kitchenRole),
+      posAutoKot: Boolean(prev.posAutoKot || r.kot),
+      // Bills when QR orders are paid
+      posAutoBill: Boolean(prev.posAutoBill || r.bills),
+      // Print window only (no printers added): which station this device prints for
+      stationId: kitchenRole ? place.stationId : (r.kot ? null : (prev.stationId ?? billsOnlyStation?.id ?? null)),
     });
+    if (printerId) updatePrinter(printerId, { ...r, paper });
   };
 
   const connect = async (kind) => {
     setBusy(true);
     setError('');
     try {
-      if (printerStatus().kind) await disconnect();
-      await (kind === 'BLUETOOTH' ? connectBluetooth() : connectSerial());
-      setPrinter(printerStatus());
+      // A printer picked again in the next pass keeps one entry, with the new job
+      const id = await (kind === 'BLUETOOTH' ? connectBluetooth(undefined, roles()) : connectSerial(undefined, roles()));
+      setPrinterId(id);
+      return id;
     } catch (err) {
       if (err?.name === 'NotFoundError' || err?.name === 'AbortError') {
         setError(kind === 'BLUETOOTH'
@@ -153,26 +165,36 @@ export const PrinterSetup = () => {
       } else {
         setError(err?.message || 'Could not connect');
       }
+      return null;
     } finally {
       setBusy(false);
     }
   };
 
-  const chooseSystem = async () => {
-    // Printing through Windows: forget any direct printer so prints use the default printer
-    if (printerStatus().kind) await disconnect();
-    setPrinter(printerStatus());
+  /** The computer's own printer (Windows driver / network), through the print window */
+  const chooseSystem = () => {
+    setPrinterId(addSystemPrinter(roles()));
     setVia('SYSTEM');
   };
 
   const testPrint = () => {
     saveAll();
     setTestState('sent');
-    if (place?.kind === 'COUNTER' && kitchenHasPrinter !== false) {
-      printReceipt(sampleBillNode(storeName), { paper });
-    } else {
-      printKitchenTicket(sampleOrder(), { storeName, paper, test: true, stationName: place?.kind === 'KITCHEN' ? place.name : '' });
-    }
+    const r = roles();
+    const html = r.bills
+      ? receiptHtml(sampleBillNode(storeName), paper)
+      : kitchenTicketHtml(sampleOrder(), { storeName, paper, test: true, stationName: place?.name || '' });
+    printOnPrinter(printerId, html);
+  };
+
+  /** Starts again for one more printer; the ones added stay */
+  const addAnother = () => {
+    setPlace(null);
+    setKitchenHasPrinter(null);
+    setVia(null);
+    setPrinterId(null);
+    setTestState('idle');
+    go('place');
   };
 
   const finish = () => {
@@ -181,6 +203,8 @@ export const PrinterSetup = () => {
   };
 
   const openScreen = () => navigate(place?.kind === 'KITCHEN' ? '/dashboard/kds' : '/dashboard/pos');
+  const KIND_LABEL = { BLUETOOTH: 'Bluetooth', SERIAL: 'USB', SYSTEM: 'Computer printer' };
+  const jobOf = (p) => [p.kot && (stations.find(st => st.id === p.stationId)?.name ? `${stations.find(st => st.id === p.stationId).name} tickets` : 'Kitchen tickets'), p.bills && 'Bills'].filter(Boolean).join(' + ') || 'Nothing';
 
   const stepNo = Math.min(STEPS.indexOf(step) + 1, 4);
 
@@ -218,24 +242,25 @@ export const PrinterSetup = () => {
       {/* 1. Where is this screen? */}
       {step === 'place' && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-xl font-bold">Where is this screen?</h2>
+          <h2 className="text-xl font-bold">What will this printer print?</h2>
+          {printers.length > 0 && <p className="-mt-1 text-sm text-zinc-500">This device already has {printers.length} printer{printers.length > 1 ? 's' : ''}. This adds one more; all of them print at the same time.</p>}
           {kitchenChoices.map(c => (
             <Choice key={c.stationId || 'kitchen'} icon={ChefHatIcon} title={c.name}
-              hint="Prints kitchen tickets (KOT) for new orders"
+              hint={c.stationId ? `Kitchen tickets with ${c.name} dishes` : 'Kitchen tickets (KOT) for new orders'}
               selected={place?.kind === 'KITCHEN' && place.stationId === c.stationId}
               onClick={() => { setPlace(c); go('connect'); }} />
           ))}
-          <Choice icon={Store01Icon} title="Counter / billing"
+          <Choice icon={Store01Icon} title="Bills (counter)"
             hint="Prints bills for guests"
             selected={place?.kind === 'COUNTER'}
             onClick={() => { setPlace({ kind: 'COUNTER', stationId: null, name: 'Counter' }); setKitchenHasPrinter(null); }} />
 
           {place?.kind === 'COUNTER' && (
             <div className="rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
-              <p className="mb-3 text-base font-bold">Is there a separate printer in the kitchen?</p>
+              <p className="mb-3 text-base font-bold">Should it print kitchen tickets (KOT) too?</p>
               <div className="grid grid-cols-2 gap-2">
-                <Big variant="secondary" onClick={() => { setKitchenHasPrinter(true); go('connect'); }}>Yes</Big>
-                <Big variant="secondary" onClick={() => { setKitchenHasPrinter(false); go('connect'); }}>No, print KOT here</Big>
+                <Big variant="secondary" onClick={() => { setKitchenHasPrinter(true); go('connect'); }}>No, bills only</Big>
+                <Big variant="secondary" onClick={() => { setKitchenHasPrinter(false); go('connect'); }}>Yes, KOT too</Big>
               </div>
             </div>
           )}
@@ -293,7 +318,7 @@ export const PrinterSetup = () => {
               </ol>
               <Big onClick={() => { chooseSystem(); go('paper'); }}>Done, next</Big>
               {serialSupported() && (
-                <button type="button" onClick={() => connect('USB').then(() => { if (printerStatus().connected) go('paper'); })} className="text-sm text-zinc-500 underline">
+                <button type="button" onClick={() => connect('USB').then((id) => { if (id) go('paper'); })} className="text-sm text-zinc-500 underline">
                   No driver? Connect directly (works with printers that show as a COM port)
                 </button>
               )}
@@ -331,7 +356,7 @@ export const PrinterSetup = () => {
       {step === 'test' && (
         <section className="flex flex-col gap-4">
           <h2 className="text-xl font-bold">Let’s print a test</h2>
-          {!printer.kind && (
+          {printer.kind === 'SYSTEM' && (
             <p className="text-base text-zinc-600 dark:text-zinc-400">A print window will open. Check your printer is selected and press <strong>Print</strong>.</p>
           )}
           <Big onClick={testPrint}><PrinterIcon size={20} /> Print a test</Big>
@@ -353,12 +378,12 @@ export const PrinterSetup = () => {
                 <li>Is the printer on, with paper in it, and the lid closed?</li>
                 {printer.kind === 'BLUETOOTH' && <li>Turn the printer off and on, then go back and press “Find my printer” again.</li>}
                 {printer.kind === 'BLUETOOTH' && <li>Still nothing? The printer may be paired to another phone. Unpair it there.</li>}
-                {!printer.kind && <li>In the print window, pick your receipt printer instead of PDF or another printer.</li>}
-                {!printer.kind && <li>Printed very small or on a long blank page? Set the roll size in the printer’s “Printing preferences” in Windows.</li>}
+                {printer.kind === 'SYSTEM' && <li>In the print window, pick your receipt printer instead of PDF or another printer.</li>}
+                {printer.kind === 'SYSTEM' && <li>Printed very small or on a long blank page? Set the roll size in the printer’s “Printing preferences” in Windows.</li>}
                 <li>Printed but cut off at the side? Go back and pick the other roll size.</li>
               </ul>
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <Big variant="secondary" onClick={() => { setTestState('idle'); go('connect'); setVia(null); }}>Change printer</Big>
+                <Big variant="secondary" onClick={() => { if (printerId) removePrinter(printerId); setPrinterId(null); setTestState('idle'); go('connect'); setVia(null); }}>Change printer</Big>
                 <Big variant="secondary" onClick={testPrint}>Print again</Big>
               </div>
             </div>
@@ -373,16 +398,27 @@ export const PrinterSetup = () => {
             <CheckmarkCircle02Icon size={48} className="text-emerald-600" />
             <p className="text-2xl font-black text-emerald-900 dark:text-emerald-200">Printer ready</p>
             <p className="text-base text-emerald-900/80 dark:text-emerald-200/80">
-              {place?.kind === 'KITCHEN'
-                ? 'New orders print by themselves on the kitchen screen. Keep it open.'
-                : kitchenHasPrinter === false
-                  ? 'Kitchen tickets and paid QR bills print by themselves. Keep the POS open.'
-                  : 'Bills print here, and paid QR orders print by themselves. Keep the POS open.'}
+              New orders print by themselves on every printer below, at the same time. Keep the POS or kitchen screen open.
             </p>
           </div>
 
+          {/* Every printer on this device */}
+          <div className="flex flex-col gap-2">
+            <p className="text-lg font-bold">Printers on this device</p>
+            {printers.map(p => (
+              <div key={p.id} className="flex items-center gap-3 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
+                <span className={`size-3 shrink-0 rounded-full ${p.connected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-base font-bold">{p.name}</span>
+                  <span className="block text-sm text-zinc-500">{jobOf(p)} · {KIND_LABEL[p.kind]} · {p.paper} mm</span>
+                </span>
+              </div>
+            ))}
+            <Big variant="secondary" onClick={addAnother}><PrinterIcon size={20} /> Add another printer</Big>
+          </div>
+
           {/* Windows printing without the dialog */}
-          {!printer.kind && (
+          {printers.some(p => p.kind === 'SYSTEM') && (
             <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 p-5 dark:border-zinc-800">
               <p className="text-lg font-bold">Print without pressing “Print” every time</p>
               <p className="text-base text-zinc-600 dark:text-zinc-400">
