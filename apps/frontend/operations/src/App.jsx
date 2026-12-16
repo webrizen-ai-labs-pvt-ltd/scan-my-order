@@ -34,6 +34,7 @@ import { Subscriptions } from './pages/subscriptions';
 import { Reservations } from './pages/reservations';
 import { NewReservationPage } from './pages/reservations/new-reservation-page';
 import { Employees } from './pages/employees';
+import { EmployeeForm } from './pages/employee-form';
 import { TableAnalytics } from './pages/table-analytics';
 import { Invoices } from './pages/invoices';
 import { AuditLog } from './pages/audit-log';
@@ -120,6 +121,8 @@ function App() {
           {/* Tenant Setup, Staff & Subscriptions (Tenant/Super Admin) */}
           <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'TENANT_ADMIN']} />}>
             <Route path="/dashboard/employees" element={<Employees />} />
+            <Route path="/dashboard/employees/new" element={<EmployeeForm />} />
+            <Route path="/dashboard/employees/:id" element={<EmployeeForm key="edit" />} />
             <Route path="/dashboard/brand" element={<BrandSetup />} />
             <Route path="/dashboard/stores/create" element={<StoreCreate />} />
             <Route path="/dashboard/subscriptions" element={<Subscriptions />} />
