@@ -2723,10 +2723,12 @@ async function getOrderStats(actor, storeId) {
         createdAt: { gte: startOfDay }
       }
     }),
+    // Orders still waiting for money: paid ones leave the POS "Active orders" list
     prisma.order.count({
       where: {
         storeId,
-        status: { notIn: ['SETTLED', 'CANCELLED'] }
+        status: { notIn: ['SETTLED', 'CANCELLED'] },
+        paidAt: null
       }
     })
   ]);

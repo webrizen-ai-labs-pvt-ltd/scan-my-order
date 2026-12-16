@@ -36,6 +36,8 @@ export const PosActiveOrdersPage = () => {
 
   const [orders, setOrders] = useState(null);
   const [search, setSearch] = useState('');
+  // Paid tables leave the list once collected; this shows them again (serve, complimentary...)
+  const [showPaid, setShowPaid] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [cancelling, setCancelling] = useState(null);
   const [comping, setComping] = useState(null); // order getting complimentary food
@@ -101,6 +103,11 @@ export const PosActiveOrdersPage = () => {
     }
     return [...map.values()];
   }, [orders, search]);
+
+  // Fully paid: nothing to collect, nothing to approve, no refund owed. Search still finds them.
+  const isSettledGroup = (g) => g.orders.every(o => o.paidAt && o.status !== 'PENDING_VERIFICATION' && !(o.refundDue > 0));
+  const paidCount = groups.filter(isSettledGroup).length;
+  const shownGroups = search.trim() || showPaid ? groups : groups.filter(g => !isSettledGroup(g));
 
   const approve = async (orderId) => {
     setBusyId(orderId);
@@ -177,26 +184,42 @@ export const PosActiveOrdersPage = () => {
           </div>
         </div>
       )}
-      <div className="mb-4 shrink-0 relative">
-        <Search01Icon className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
-        <input
-          type="text"
-          aria-label="Search orders"
-          placeholder="Search by table number, table PIN or order ID…"
-          className="w-full pl-10 pr-4 py-2 border rounded-lg bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+      <div className="mb-4 shrink-0 flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search01Icon className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" size={18} />
+          <input
+            type="text"
+            aria-label="Search orders"
+            placeholder="Search by table number, table PIN or order ID…"
+            className="w-full pl-10 pr-4 py-2 border rounded-lg bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        {paidCount > 0 && !search.trim() && (
+          <button
+            type="button"
+            aria-pressed={showPaid}
+            onClick={() => setShowPaid(v => !v)}
+            title={showPaid ? 'Hide paid tables' : 'Show tables already paid, still being served'}
+            className={`h-10 shrink-0 rounded-lg border px-3 text-xs font-semibold transition-colors ${showPaid
+              ? 'border-emerald-600 bg-emerald-600 text-white'
+              : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'}`}
+          >
+            {showPaid ? 'Hide paid' : `Paid (${paidCount})`}
+          </button>
+        )}
       </div>
 
-      {groups.length === 0 ? (
+      {shownGroups.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800">
           <Money01Icon size={48} className="text-zinc-300 mb-4" />
           <h3 className="text-lg font-medium">{search ? 'No matching orders' : 'No active orders'}</h3>
+          {!search && paidCount > 0 && <p className="mt-1 text-sm text-zinc-500">All bills are collected.</p>}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 auto-rows-max flex-1 overflow-y-auto pr-1 pb-6">
-          {groups.map(group => {
+          {shownGroups.map(group => {
             const unpaid = group.orders.filter(o => !o.paidAt);
             const dueTotal = unpaid.reduce((s, o) => s + o.totalAmount, 0);
             const pendingApproval = group.orders.filter(o => o.status === 'PENDING_VERIFICATION');
