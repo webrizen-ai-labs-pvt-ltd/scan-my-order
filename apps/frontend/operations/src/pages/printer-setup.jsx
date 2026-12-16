@@ -302,6 +302,42 @@ export const PrinterSetup = () => {
                 </Big>
               )}
               {printer.connected && <Big onClick={() => go('paper')}>Next</Big>}
+
+              {/* Classic Bluetooth printers never appear in Chrome's list; on a computer they work as a COM port */}
+              {!printer.connected && (
+                <details className="rounded-xl bg-zinc-50 p-4 dark:bg-zinc-900" open={Boolean(error)}>
+                  <summary className="cursor-pointer text-base font-bold">Printer not in the list?</summary>
+                  <div className="mt-3 flex flex-col gap-3 text-base">
+                    <p>Many Bluetooth printers only connect through the computer’s own Bluetooth settings.</p>
+                    {serialSupported() ? (
+                      <>
+                        <ol className="list-decimal space-y-1.5 pl-5">
+                          <li>
+                            <a href="ms-settings:bluetooth" className="font-semibold underline">Open Bluetooth settings</a>
+                            {' '}→ “Add device” → Bluetooth → pick the printer. If it asks for a PIN, try <strong>0000</strong> or <strong>1234</strong>.
+                          </li>
+                          <li>Come back here and press the button below. Pick the line that says <strong>Bluetooth</strong> or <strong>COM</strong>.</li>
+                        </ol>
+                        <Big variant="secondary" disabled={busy} onClick={() => connect('USB').then((id) => {
+                          if (!id) return;
+                          updatePrinter(id, { name: 'Bluetooth printer', pairedBluetooth: true });
+                          go('paper');
+                        })}>
+                          {busy ? <><Loading03Icon size={20} className="animate-spin" /> Connecting…</> : 'Connect paired printer'}
+                        </Big>
+                        <p className="text-sm text-zinc-500">Nothing prints? Install the printer’s Windows driver from the maker’s website, make it the default printer, then go back and choose “Already works from this computer”.</p>
+                      </>
+                    ) : (
+                      <ul className="list-disc space-y-1.5 pl-5">
+                        <li>Turn the printer off and on, keep it close, and press “Find my printer” again.</li>
+                        <li>Unpair it from any other phone or tablet first.</li>
+                        <li>Still missing? This printer may not work with this tablet’s browser. Connect it to a Windows computer instead, or send the printer’s model name to support.</li>
+                      </ul>
+                    )}
+                  </div>
+                </details>
+              )}
+
               <button type="button" onClick={() => setVia(null)} className="text-sm text-zinc-500 underline">Choose another way</button>
             </div>
           )}
@@ -410,7 +446,7 @@ export const PrinterSetup = () => {
                 <span className={`size-3 shrink-0 rounded-full ${p.connected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base font-bold">{p.name}</span>
-                  <span className="block text-sm text-zinc-500">{jobOf(p)} · {KIND_LABEL[p.kind]} · {p.paper} mm</span>
+                  <span className="block text-sm text-zinc-500">{jobOf(p)} · {p.pairedBluetooth ? 'Bluetooth' : KIND_LABEL[p.kind]} · {p.paper} mm</span>
                 </span>
               </div>
             ))}

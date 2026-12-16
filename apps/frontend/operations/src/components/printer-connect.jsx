@@ -66,7 +66,7 @@ export const PrinterConnect = ({ dark = false, stations = [], storeName = '' }) 
   return (
     <div className="flex flex-col gap-2">
       {printers.map(p => {
-        const Icon = KIND_ICON[p.kind] || PrinterIcon;
+        const Icon = (p.pairedBluetooth ? BluetoothIcon : KIND_ICON[p.kind]) || PrinterIcon;
         return (
           <div key={p.id} className={card}>
             <div className="flex items-center gap-2">
