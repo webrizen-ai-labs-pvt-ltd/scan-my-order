@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../lib/api';
 import { menuUrlFor, menuUrlIsLocalOnly } from '../lib/menu-url';
@@ -19,9 +19,12 @@ import {
   Loading03Icon,
   Cancel01Icon,
   Analytics01Icon,
+  Location01Icon,
+  PencilEdit02Icon,
 } from 'hugeicons-react';
 
 const sortByNumber = (a, b) => a.tableNumber - b.tableNumber;
+const NO_AREA = '\u0000';
 
 // Preview QR: error correction "H" (survives ~30% damage) so the logo in the middle can't stop it scanning
 const QR_PREVIEW_SIZE = 140;
@@ -86,9 +89,13 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
   const [deletingIds, setDeletingIds] = useState(() => new Set());
   const [terminatingId, setTerminatingId] = useState(null);
 
-  // Form state
+  // Form state: a run of tables in one area (To empty = one table)
+  const [newArea, setNewArea] = useState('');
   const [newTableNumber, setNewTableNumber] = useState('');
+  const [newTo, setNewTo] = useState('');
   const [newCapacity, setNewCapacity] = useState('4');
+  const [editingAreaId, setEditingAreaId] = useState(null);
+  const [editAreaVal, setEditAreaVal] = useState('');
   const [editingTableId, setEditingTableId] = useState(null);
   const [editCapacityVal, setEditCapacityVal] = useState('4');
 
@@ -117,46 +124,92 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
   }, [storeId, fetchTables]);
 
   /* ─────────────────────────────────────────────────────────────
-     ADD TABLE — optimistic insert, silent revalidate on success.
+     AREAS — tables grouped by where they are (Ground floor, Terrace...)
+  ───────────────────────────────────────────────────────────── */
+  const areas = useMemo(() => {
+    const seen = new Map(); // area -> lowest table number, so areas keep the floor's order
+    (tables || []).forEach(t => {
+      if (!t.area) return;
+      if (!seen.has(t.area) || seen.get(t.area) > t.tableNumber) seen.set(t.area, t.tableNumber);
+    });
+    return [...seen.entries()].sort((x, y) => x[1] - y[1]).map(([name]) => name);
+  }, [tables]);
+
+  const groups = useMemo(() => {
+    const list = tables || [];
+    if (!areas.length) return [{ key: NO_AREA, name: null, tables: list }];
+    const out = areas.map(name => ({ key: name, name, tables: list.filter(t => t.area === name) }));
+    const loose = list.filter(t => !t.area);
+    if (loose.length) out.push({ key: NO_AREA, name: null, tables: loose });
+    return out;
+  }, [tables, areas]);
+
+  // Next free number, so "Add tables" starts where the store left off
+  const nextNumber = useMemo(() => (tables || []).reduce((m, t) => Math.max(m, t.tableNumber), 0) + 1, [tables]);
+
+  /* ─────────────────────────────────────────────────────────────
+     ADD TABLES — one or a run (e.g. Terrace 11 to 20), then reload
   ───────────────────────────────────────────────────────────── */
   const handleAddTable = async (e) => {
     e.preventDefault();
-    const parsedNumber = parseInt(newTableNumber, 10);
-    const parsedCapacity = parseInt(newCapacity, 10) || 4;
-    if (!parsedNumber || parsedNumber < 1) return;
+    const from = parseInt(newTableNumber, 10);
+    const to = newTo ? parseInt(newTo, 10) : from;
+    const capacity = parseInt(newCapacity, 10) || 4;
+    if (!from || from < 1) return;
+    if (to < from) {
+      setError('The "to" number must be the same or bigger than the "from" number.');
+      return;
+    }
 
-    const tempId = `temp-${Date.now()}`;
-    const optimisticRow = {
-      id: tempId,
-      tableNumber: parsedNumber,
-      capacity: parsedCapacity,
-      _optimistic: true,
-    };
-
-    // Snapshot for rollback
-    const previousTables = tables;
-
-    setTables(prev => [...(prev || []), optimisticRow].sort(sortByNumber));
-    setNewTableNumber('');
-    setNewCapacity('4');
     setIsAddingTable(true);
     setError('');
-
+    setNotice('');
     try {
-      await api.post(`/stores/${storeId}/tables`, {
-        tableNumber: parsedNumber,
-        capacity: parsedCapacity,
-      });
-      // Silent revalidate to swap temp row → real row without any flicker.
+      const res = await api.post(`/stores/${storeId}/tables/bulk`, { from, to, capacity, area: newArea });
+      const { created = [], skipped = [] } = res.data.data || {};
+      const where = newArea.trim() ? ` to ${newArea.trim()}` : '';
+      const range = (list) => (list.length > 1 ? `${list[0]}–${list[list.length - 1]}` : `${list[0]}`);
+      setNotice([
+        created.length ? `Added ${created.length === 1 ? 'table' : 'tables'} ${range(created)}${where}.` : '',
+        skipped.length ? `Skipped ${skipped.join(', ')}: ${skipped.length === 1 ? 'that number is' : 'those numbers are'} already used.` : '',
+      ].filter(Boolean).join(' '));
+      setNewTableNumber('');
+      setNewTo('');
       await fetchTables({ silent: true });
     } catch (err) {
-      // Rollback and restore the form values so the user can retry.
-      setTables(previousTables);
-      setNewTableNumber(String(parsedNumber));
-      setNewCapacity(String(parsedCapacity));
-      setError(err.response?.data?.error?.message || 'Failed to add table');
+      setError(err.response?.data?.error?.message || 'Failed to add tables');
     } finally {
       setIsAddingTable(false);
+    }
+  };
+
+  /** Moves one table to another area ("" = no area) */
+  const handleSaveArea = async (tableId) => {
+    const area = editAreaVal.replace(/\s+/g, ' ').trim();
+    const previousTables = tables;
+    setEditingAreaId(null);
+    setError('');
+    setTables(prev => prev.map(t => (t.id === tableId ? { ...t, area: area || null } : t)));
+    try {
+      await api.patch(`/stores/${storeId}/tables/${tableId}`, { area });
+    } catch (err) {
+      setTables(previousTables);
+      setError(err.response?.data?.error?.message || 'Failed to change the area');
+    }
+  };
+
+  /** Renames an area on all its tables */
+  const handleRenameArea = async (name) => {
+    const next = window.prompt(`Rename "${name}" to:`, name);
+    if (next === null) return;
+    const to = next.replace(/\s+/g, ' ').trim();
+    if (to === name) return;
+    setError('');
+    try {
+      await api.post(`/stores/${storeId}/tables/rename-area`, { from: name, to });
+      await fetchTables({ silent: true });
+    } catch (err) {
+      setError(err.response?.data?.error?.message || 'Failed to rename the area');
     }
   };
 
@@ -368,46 +421,54 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
             </Button>
           )}
 
-          <form onSubmit={handleAddTable} className="flex items-center gap-1.5">
-            <Input
-              type="number"
-              min="1"
-              placeholder="Table No."
-              value={newTableNumber}
-              onChange={(e) => setNewTableNumber(e.target.value)}
-              disabled={isAddingTable}
-              className="w-24 h-9 text-xs rounded-l-full border-y border-l border-zinc-500/20"
-              required
-            />
-            <Input
-              type="number"
-              min="1"
-              max="40"
-              placeholder="Seats"
-              value={newCapacity}
-              onChange={(e) => setNewCapacity(e.target.value)}
-              disabled={isAddingTable}
-              className="w-20 h-9 text-xs rounded-none border-y border-zinc-500/20"
-              title="Seating Capacity"
-              required
-            />
-            <Button
-              type="submit"
-              disabled={isAddingTable || !newTableNumber}
-              size="sm"
-              className="h-9 rounded-l-none"
-              aria-busy={isAddingTable}
-            >
-              {isAddingTable ? (
-                <Loading03Icon size={15} className="mr-1 animate-spin" />
-              ) : (
-                <PlusSignIcon size={15} className="mr-1" />
-              )}
-              {isAddingTable ? 'Adding…' : 'Add Table'}
-            </Button>
-          </form>
         </div>
       </div>
+
+      {/* ── Add tables: one, or a run in one area ── */}
+      <form onSubmit={handleAddTable} className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 p-4">
+        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Add tables</p>
+        <p className="text-xs text-zinc-500 mb-3">Pick an area like “Ground floor” or “Terrace”. Fill “To” to add many at once, e.g. 11 to 20.</p>
+        <div className="grid grid-cols-2 sm:grid-cols-[1.6fr_0.8fr_0.8fr_0.7fr_auto] gap-2 items-end">
+          <label className="col-span-2 sm:col-span-1 flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            Area
+            <Input
+              list="table-areas"
+              placeholder="e.g. Ground floor"
+              value={newArea}
+              onChange={(e) => setNewArea(e.target.value)}
+              maxLength={40}
+              disabled={isAddingTable}
+              className="h-10 text-sm"
+            />
+            <datalist id="table-areas">
+              {areas.map(a => <option key={a} value={a} />)}
+            </datalist>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            Table no.
+            <Input type="number" min="1" placeholder={String(nextNumber)} value={newTableNumber}
+              onChange={(e) => setNewTableNumber(e.target.value)} disabled={isAddingTable} className="h-10 text-sm" required />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            To <span className="sr-only">(optional)</span>
+            <Input type="number" min="1" placeholder="optional" value={newTo}
+              onChange={(e) => setNewTo(e.target.value)} disabled={isAddingTable} className="h-10 text-sm" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            Seats
+            <Input type="number" min="1" max="40" value={newCapacity}
+              onChange={(e) => setNewCapacity(e.target.value)} disabled={isAddingTable} className="h-10 text-sm" required />
+          </label>
+          <Button type="submit" disabled={isAddingTable || !newTableNumber} className="col-span-2 sm:col-span-1 h-10" aria-busy={isAddingTable}>
+            {isAddingTable ? <Loading03Icon size={15} className="mr-1 animate-spin" /> : <PlusSignIcon size={15} className="mr-1" />}
+            {isAddingTable
+              ? 'Adding…'
+              : newTo && parseInt(newTo, 10) > parseInt(newTableNumber, 10)
+                ? `Add ${parseInt(newTo, 10) - parseInt(newTableNumber, 10) + 1} tables`
+                : 'Add table'}
+          </Button>
+        </div>
+      </form>
 
       {/* The brand has a logo, but its host doesn't let us put it on downloadable QR cards */}
       {qrLogo.brandFailed && (
@@ -484,8 +545,24 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
           </p>
         </div>
       ) : (
+        <div className="space-y-8">
+        {groups.map(group => (
+        <section key={group.key} className="space-y-3">
+          {(areas.length > 0) && (
+            <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+              <Location01Icon size={16} className="text-zinc-400" />
+              <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{group.name || 'No area'}</h4>
+              <span className="text-xs text-zinc-500">{group.tables.length} {group.tables.length === 1 ? 'table' : 'tables'}</span>
+              {group.name && (
+                <button type="button" onClick={() => handleRenameArea(group.name)}
+                  className="ml-auto inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
+                  <PencilEdit02Icon size={13} /> Rename
+                </button>
+              )}
+            </div>
+          )}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-          {tables.map(table => {
+          {group.tables.map(table => {
             const isSavingCap = savingCapacityId === table.id;
             const isOptimistic = table._optimistic === true;
 
@@ -549,6 +626,39 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
                         >
                           <span>{table.capacity || 4} Seats</span>
                           <span className="text-zinc-400 text-[9px]">✎</span>
+                        </button>
+                      )}
+
+                      {/* Area: click to move the table to another area */}
+                      {editingAreaId === table.id ? (
+                        <div className="flex items-center gap-1 mt-1.5">
+                          <Input
+                            list="table-areas"
+                            value={editAreaVal}
+                            onChange={(e) => setEditAreaVal(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSaveArea(table.id);
+                              if (e.key === 'Escape') setEditingAreaId(null);
+                            }}
+                            placeholder="Area"
+                            maxLength={40}
+                            className="w-28 h-6 text-xs px-1.5 py-0"
+                            autoFocus
+                          />
+                          <button type="button" onClick={() => handleSaveArea(table.id)}
+                            className="text-[11px] bg-primary hover:bg-primary/90 text-zinc-900 px-2 py-0.5 rounded font-semibold">Save</button>
+                          <button type="button" onClick={() => setEditingAreaId(null)} className="text-[11px] text-zinc-400 hover:text-zinc-600 px-1">✕</button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => { setEditingAreaId(table.id); setEditAreaVal(table.area || ''); }}
+                          disabled={isOptimistic}
+                          className="text-[11px] inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 mt-1 ml-1"
+                          title="Change this table's area"
+                        >
+                          <Location01Icon size={11} />
+                          <span>{table.area || 'Add area'}</span>
                         </button>
                       )}
                     </div>
@@ -624,6 +734,9 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
               </Card>
             );
           })}
+        </div>
+        </section>
+        ))}
         </div>
       )}
     </div>

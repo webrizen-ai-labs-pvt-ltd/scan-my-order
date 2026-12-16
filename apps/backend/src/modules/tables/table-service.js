@@ -4,6 +4,14 @@ const { verifyStoreAccess } = require("../menu/menu-service");
 const { broadcastToStore } = require("../orders/sse-service");
 const { tablesStatusCache, invalidateTablesCache } = require("../../lib/cache");
 
+/** "  terrace " → "terrace"; empty → null. Areas are free text, at most 40 characters. */
+function cleanArea(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const area = String(value).replace(/\s+/g, ' ').trim().slice(0, 40);
+  return area || null;
+}
+
 async function getTables(actor, storeId) {
   await verifyStoreAccess(actor, storeId);
   
@@ -111,6 +119,7 @@ async function getTables(actor, storeId) {
       storeId: tbl.storeId,
       tableNumber: tbl.tableNumber,
       capacity: tbl.capacity,
+      area: tbl.area || null,
       isActive: tbl.isActive,
       status,
       isOccupied,
@@ -164,7 +173,8 @@ async function createTable(actor, storeId, input) {
     data: {
       storeId,
       tableNumber,
-      capacity: capacity ? parseInt(capacity, 10) : 4
+      capacity: capacity ? parseInt(capacity, 10) : 4,
+      area: cleanArea(input.area) ?? null
     }
   });
   invalidateTablesCache(storeId);
@@ -203,12 +213,62 @@ async function updateTable(actor, storeId, tableId, input) {
     updateData.isActive = Boolean(input.isActive);
   }
 
+  if (input.area !== undefined) {
+    updateData.area = cleanArea(input.area);
+  }
+
   const updated = await prisma.table.update({
     where: { id: tableId },
     data: updateData
   });
   invalidateTablesCache(storeId);
   return updated;
+}
+
+/**
+ * Adds a run of tables in one area, e.g. Terrace 11 to 20 with 4 seats each.
+ * Numbers already used in the store are skipped and reported.
+ * @param {{ from: number, to?: number, capacity?: number, area?: string }} input
+ * @returns {Promise<{ created: number[], skipped: number[] }>}
+ */
+async function createTables(actor, storeId, input = {}) {
+  await verifyStoreAccess(actor, storeId);
+  const prisma = getPrismaClient();
+  const from = parseInt(input.from, 10);
+  const to = input.to === undefined || input.to === null || input.to === '' ? from : parseInt(input.to, 10);
+  if (!Number.isInteger(from) || from < 1) throw createHttpError(400, "Start table number must be 1 or more");
+  if (!Number.isInteger(to) || to < from) throw createHttpError(400, "End table number must be the same or bigger than the start");
+  if (to - from + 1 > 100) throw createHttpError(400, "Add at most 100 tables at a time");
+  const capacity = parseInt(input.capacity, 10) || 4;
+  if (capacity < 1 || capacity > 40) throw createHttpError(400, "Seats must be between 1 and 40");
+  const area = cleanArea(input.area) ?? null;
+
+  const numbers = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const taken = new Set((await prisma.table.findMany({
+    where: { storeId, tableNumber: { in: numbers } },
+    select: { tableNumber: true }
+  })).map(t => t.tableNumber));
+  const fresh = numbers.filter(n => !taken.has(n));
+
+  if (fresh.length) {
+    await prisma.table.createMany({
+      data: fresh.map(tableNumber => ({ storeId, tableNumber, capacity, area })),
+      skipDuplicates: true
+    });
+  }
+  invalidateTablesCache(storeId);
+  return { created: fresh, skipped: numbers.filter(n => taken.has(n)) };
+}
+
+/** Renames an area on every table in it (to = "" removes the area) */
+async function renameArea(actor, storeId, input = {}) {
+  await verifyStoreAccess(actor, storeId);
+  const prisma = getPrismaClient();
+  const from = cleanArea(input.from) ?? null;
+  const to = cleanArea(input.to) ?? null;
+  const res = await prisma.table.updateMany({ where: { storeId, area: from }, data: { area: to } });
+  invalidateTablesCache(storeId);
+  return { updated: res.count };
 }
 
 async function deleteTable(actor, storeId, tableId) {
@@ -353,6 +413,8 @@ module.exports = {
   releaseTables,
   getTables,
   createTable,
+  createTables,
+  renameArea,
   updateTable,
   deleteTable,
   terminateTableSession

@@ -20,6 +20,18 @@ router.post("/", asyncHandler(async (req, res) => {
   res.status(201).json(createApiResponse(result));
 }));
 
+// POST /api/stores/:storeId/tables/bulk  { from, to, capacity, area }  (a run of tables in one area)
+router.post("/bulk", asyncHandler(async (req, res) => {
+  const { createTables } = require("./table-service");
+  res.status(201).json(createApiResponse(await createTables(req.user, req.params.storeId, req.body)));
+}));
+
+// POST /api/stores/:storeId/tables/rename-area  { from, to }
+router.post("/rename-area", asyncHandler(async (req, res) => {
+  const { renameArea } = require("./table-service");
+  res.json(createApiResponse(await renameArea(req.user, req.params.storeId, req.body)));
+}));
+
 // PATCH /api/stores/:storeId/tables/:id
 router.patch("/:id", asyncHandler(async (req, res) => {
   const result = await updateTable(req.user, req.params.storeId, req.params.id, req.body);

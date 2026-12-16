@@ -756,6 +756,8 @@ model Table {
   store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   tableNumber Int
   capacity    Int      @default(4)
+  // Where the table is (Ground floor, Terrace, AC hall...); null = no area
+  area        String?
   isActive    Boolean  @default(true)
   
   orders       Order[]

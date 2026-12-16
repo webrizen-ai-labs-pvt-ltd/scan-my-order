@@ -16,7 +16,9 @@ import {
   Call02Icon,
   PlusSignIcon,
   InformationCircleIcon,
-  ArrowRight01Icon
+  ArrowRight01Icon,
+  DashboardSquare02Icon,
+  Location01Icon
 } from 'hugeicons-react';
 import {
   Dialog,
@@ -432,6 +434,110 @@ const SvgTableElement = ({ table, isSelected, onSelect }) => {
   );
 };
 
+const VIEW_META = {
+  boxes: { id: 'boxes', label: 'Tables', icon: DashboardSquare02Icon },
+  floor: { id: 'floor', label: 'Floor plan', icon: Layers01Icon },
+  schedule: { id: 'schedule', label: 'Reservations', icon: Calendar01Icon },
+  grid: { id: 'grid', label: 'Grid', icon: GridIcon },
+};
+
+/* ---------- Boxes view: one clean tile per table, grouped by area ---------- */
+
+const BUSY = ['OCCUPIED', 'PROCESSING', 'READY', 'SERVED', 'BILL_REQUESTED', 'ATTENTION'];
+
+function minutesSince(iso) {
+  if (!iso) return null;
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+const formatTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** The short second line of a tile: what is happening at the table */
+function tileDetail(tbl) {
+  if (tbl.status === 'ATTENTION') return 'Needs a waiter';
+  if (tbl.status === 'BILL_REQUESTED') return 'Wants the bill';
+  if (tbl.currentOrder) {
+    const total = Math.round(tbl.currentOrder.totalAmount || 0);
+    const amount = total > 0 ? `₹${total.toLocaleString('en-IN')}` : 'Seated';
+    const since = minutesSince(tbl.currentOrder.createdAt);
+    return since ? `${amount} · ${since}` : amount;
+  }
+  if (tbl.activeReservation) return `${tbl.activeReservation.guestName || 'Booked'} · ${formatTime(tbl.activeReservation.startsAt)}`;
+  if (tbl.nextReservation) return `Booked ${formatTime(tbl.nextReservation.startsAt)}`;
+  return `${tbl.capacity || 4} seats`;
+}
+
+const TableTile = ({ table, onSelect }) => {
+  const cfg = TABLE_STATUS_CONFIG[table.status] || TABLE_STATUS_CONFIG.AVAILABLE;
+  const free = table.status === 'AVAILABLE';
+  const urgent = table.status === 'ATTENTION' || table.status === 'BILL_REQUESTED';
+  // Readable text in light and dark mode: the status's own text classes
+  const textCls = (cfg.bgColor || '').split(' ').filter(c => c.startsWith('text-') || c.startsWith('dark:text-')).join(' ');
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(table)}
+      aria-label={`Table ${table.tableNumber}, ${cfg.label}`}
+      className={`group relative flex aspect-square sm:aspect-[4/3] min-h-[96px] sm:min-h-[104px] flex-col justify-between rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100 ${free
+        ? 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
+        : 'border-transparent'}`}
+      style={free ? undefined : { backgroundColor: `${cfg.color}14`, borderColor: `${cfg.color}55` }}
+    >
+      {urgent && <span className="absolute right-2.5 top-2.5 size-2.5 rounded-full animate-ping" style={{ backgroundColor: cfg.color }} />}
+      <span className="flex items-start justify-between gap-2">
+        <span className="text-2xl sm:text-[28px] font-bold leading-none tracking-tight tabular-nums text-zinc-900 dark:text-zinc-50">{table.tableNumber}</span>
+        {!urgent && <span className="mt-1 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: cfg.color }} />}
+      </span>
+      <span className="min-w-0">
+        <span className={`block truncate text-xs font-semibold ${free ? 'text-zinc-500 dark:text-zinc-400' : textCls}`}>{cfg.label}</span>
+        <span className="block truncate text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">{tileDetail(table)}</span>
+      </span>
+    </button>
+  );
+};
+
+const TableBoxes = ({ tables, areaFilter, onSelect }) => {
+  // Areas in floor order (by their lowest table number); tables with no area last
+  const groups = useMemo(() => {
+    const byArea = new Map();
+    [...tables].sort((a, b) => a.tableNumber - b.tableNumber).forEach(t => {
+      const key = t.area || '';
+      if (!byArea.has(key)) byArea.set(key, []);
+      byArea.get(key).push(t);
+    });
+    const named = [...byArea.entries()].filter(([k]) => k);
+    const loose = byArea.get('') || [];
+    const out = named.map(([name, list]) => ({ name, list }));
+    if (loose.length) out.push({ name: named.length ? 'Other tables' : '', list: loose });
+    return areaFilter ? out.filter(g => g.name === areaFilter) : out;
+  }, [tables, areaFilter]);
+
+  if (!groups.length) {
+    return <p className="py-16 text-center text-sm text-zinc-500">No tables match this filter.</p>;
+  }
+  return (
+    <div className="space-y-6 p-4 sm:p-5">
+      {groups.map(g => {
+        const busy = g.list.filter(t => BUSY.includes(t.status)).length;
+        return (
+          <section key={g.name || 'all'} aria-label={g.name || 'Tables'}>
+            {g.name && (
+              <div className="mb-2.5 flex items-baseline gap-2">
+                <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{g.name}</h4>
+                <span className="text-xs text-zinc-500 tabular-nums">{busy} of {g.list.length} in use</span>
+              </div>
+            )}
+            <div className="grid gap-2 sm:gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(96px,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(118px,1fr))]">
+              {g.list.map(t => <TableTile key={t.id || t.tableNumber} table={t} onSelect={onSelect} />)}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+};
+
 export const LiveTableFloorPlan = ({
   floorStatus,
   onSelectTable,
@@ -441,12 +547,15 @@ export const LiveTableFloorPlan = ({
   onBookTable,
   // Additional tabs rendered by the host page: [{ id, label, icon, render: () => node }]
   extraViews = [],
+  // Which built-in views to offer, in order: 'boxes' | 'floor' | 'schedule' | 'grid'
+  views = ['floor', 'schedule', 'grid'],
   className = ''
 }) => {
   const [selectedTable, setSelectedTable] = useState(null);
   const [isResolvingCall, setIsResolvingCall] = useState(false);
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [viewMode, setViewMode] = useState('floor'); // 'floor' | 'schedule' | 'grid'
+  const [viewMode, setViewMode] = useState(views[0] || 'floor'); // 'boxes' | 'floor' | 'schedule' | 'grid'
+  const [areaFilter, setAreaFilter] = useState('');
   const [zoomLevel, setZoomLevel] = useState(1);
   const containerRef = useRef(null);
 
@@ -493,6 +602,14 @@ export const LiveTableFloorPlan = ({
     return Math.max(300, Math.ceil(n / cols) * 150 + 60);
   }, [floorStatus]);
 
+  // Areas the store uses, in floor order
+  const areas = useMemo(() => {
+    const first = new Map();
+    tables.forEach(t => { if (t.area && (!first.has(t.area) || first.get(t.area) > t.tableNumber)) first.set(t.area, t.tableNumber); });
+    return [...first.entries()].sort((a, b) => a[1] - b[1]).map(([name]) => name);
+  }, [tables]);
+  useEffect(() => { if (areaFilter && !areas.includes(areaFilter)) setAreaFilter(''); }, [areas, areaFilter]);
+
   // Filtered tables
   const displayedTables = useMemo(() => {
     if (filterStatus === 'ALL') return layoutTables;
@@ -510,11 +627,11 @@ export const LiveTableFloorPlan = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center gap-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800 p-0.5" role="tablist" aria-label="Floor views">
           {[
-            { id: 'floor', label: 'Floor plan', icon: Layers01Icon },
+            // First built-in view, then the host page's extra views, then the rest
+            ...views.slice(0, 1).map(id => VIEW_META[id]),
             ...extraViews.map(v => ({ id: v.id, label: v.label, icon: v.icon })),
-            { id: 'schedule', label: 'Reservations', icon: Calendar01Icon },
-            { id: 'grid', label: 'Grid', icon: GridIcon },
-          ].map(({ id, label, icon: Icon }) => (
+            ...views.slice(1).map(id => VIEW_META[id]),
+          ].filter(Boolean).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -530,6 +647,19 @@ export const LiveTableFloorPlan = ({
             </button>
           ))}
         </div>
+
+        {viewMode === 'boxes' && areas.length > 1 && (
+          <div className="flex items-center gap-0.5 overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800 p-0.5" role="tablist" aria-label="Areas">
+            {['', ...areas].map(a => (
+              <button key={a || 'all'} type="button" role="tab" aria-selected={areaFilter === a} onClick={() => setAreaFilter(a)}
+                className={`flex shrink-0 items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${areaFilter === a
+                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'}`}>
+                {a ? <><Location01Icon size={12} />{a}</> : 'All areas'}
+              </button>
+            ))}
+          </div>
+        )}
 
         {viewMode === 'floor' && (
           <div className="flex items-center gap-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800 p-0.5">
@@ -562,7 +692,7 @@ export const LiveTableFloorPlan = ({
       </div>
 
       {/* Status filters double as the legend; empty statuses are muted, not hidden */}
-      {(viewMode === 'floor' || viewMode === 'grid') && (
+      {(viewMode === 'floor' || viewMode === 'grid' || viewMode === 'boxes') && (
         <div className="flex items-center gap-1 px-4 py-2 overflow-x-auto border-b border-zinc-100 dark:border-zinc-800/60 scrollbar-none">
           <button
             type="button"
@@ -609,6 +739,8 @@ export const LiveTableFloorPlan = ({
               Add tables in your Store Settings to activate the live architectural floor plan and QR dine-in tracking.
             </p>
           </div>
+        ) : viewMode === 'boxes' ? (
+          <TableBoxes tables={displayedTables} areaFilter={areaFilter} onSelect={handleTableClick} />
         ) : viewMode === 'floor' ? (
           /* Architectural Floor Plan SVG */
           <div className="w-full h-full flex items-center justify-center p-4 bg-zinc-50 dark:bg-zinc-950 relative select-none overflow-auto">
@@ -878,7 +1010,7 @@ export const LiveTableFloorPlan = ({
                     </span>
                   </div>
                   <DialogDescription className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                    Capacity: {selectedTable.capacity || 4} chairs • {selectedTable.shape === 'round' ? 'Round table' : 'Rectangular table'} • {TABLE_STATUS_CONFIG[selectedTable.status]?.description}
+                    {selectedTable.area ? `${selectedTable.area} • ` : ''}Capacity: {selectedTable.capacity || 4} chairs • {selectedTable.shape === 'round' ? 'Round table' : 'Rectangular table'} • {TABLE_STATUS_CONFIG[selectedTable.status]?.description}
                   </DialogDescription>
                 </div>
               </div>

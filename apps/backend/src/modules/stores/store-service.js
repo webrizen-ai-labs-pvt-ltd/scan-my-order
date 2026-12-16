@@ -608,6 +608,7 @@ async function getStoreFloorStatus(actor, storeId) {
       id: tbl.id,
       tableNumber: tbl.tableNumber,
       capacity: tbl.capacity || 4,
+      area: tbl.area || null,
       isActive: tbl.isActive,
       status,
       activePin: activeSession?.pin || null,

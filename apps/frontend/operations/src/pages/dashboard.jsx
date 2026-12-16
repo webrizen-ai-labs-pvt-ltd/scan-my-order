@@ -4,7 +4,6 @@ import { useAuthStore } from '../store/authStore';
 import api from '../lib/api';
 import { subscribeStore } from '../lib/live-stream';
 import {
-  FloorMap,
   LiveTableFloorPlan,
   Select,
   SelectTrigger,
@@ -15,7 +14,6 @@ import {
 import {
   Store01Icon,
   Clock01Icon,
-  DashboardSquare01Icon,
   Tick02Icon,
   Cancel01Icon
 } from 'hugeicons-react';
@@ -329,14 +327,7 @@ export const Dashboard = () => {
             navigate(`/dashboard/reservations/new${selectedStoreId ? `?store=${selectedStoreId}` : ''}`);
           }
         }}
-        extraViews={[
-          {
-            id: 'pipeline',
-            label: 'Pipeline',
-            icon: DashboardSquare01Icon,
-            render: () => <FloorMap floorStatus={floorStatus} />,
-          },
-        ]}
+        views={['boxes', 'schedule']}
       />
     </div>
   );
