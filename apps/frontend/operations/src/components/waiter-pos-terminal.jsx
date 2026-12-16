@@ -441,6 +441,7 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
                                 <span className="text-[10px] text-zinc-400 shrink-0">
                                   ({t.capacity || 4}p)
                                 </span>
+                                {t.area && <span className="text-[10px] text-zinc-400 truncate">· {t.area}</span>}
                               </div>
                               <span className={`px-1.5 rounded text-[10px] font-bold border shrink-0 ${badge.tone}`}>
                                 {badge.label}

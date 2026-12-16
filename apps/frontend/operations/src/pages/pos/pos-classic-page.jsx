@@ -19,6 +19,7 @@ import { sessionBillToReceipt } from '../../lib/session-receipt';
 import { printStationTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
 import { usePrintStations } from '../../lib/use-print-stations';
 import { handOverPackagedOrder } from '../../lib/packaged';
+import { groupTablesByArea } from '../../lib/tables';
 
 /*
  * Classic billing: everything on one screen, the way counter staff are used to working.
@@ -526,6 +527,7 @@ export const PosClassicPage = () => {
               <span className="flex items-center gap-2 font-semibold text-zinc-900 dark:text-zinc-100">
                 <Table01Icon size={16} className={selectedTable ? 'text-zinc-400' : 'text-amber-600 dark:text-amber-400'} />
                 {selectedTable ? `Table ${selectedTable.tableNumber}` : 'Choose a table'}
+                {selectedTable?.area && <span className="text-xs font-normal text-zinc-500">· {selectedTable.area}</span>}
               </span>
               <span className="flex items-center gap-2 text-xs text-zinc-500">
                 {running && <span className="font-semibold text-zinc-700 dark:text-zinc-300">Running {rupees(runningTotal)}</span>}
@@ -536,7 +538,12 @@ export const PosClassicPage = () => {
           {tablePicker && orderType === 'DINE_IN' && (
             <div className="rounded-md border border-zinc-200 dark:border-zinc-800 p-1.5">
               <div className="grid grid-cols-6 gap-1 max-h-40 overflow-y-auto">
-                {data.tables.map(t => {
+                {groupTablesByArea(data.tables).flatMap(group => [
+                  // Small area heading across the row, only when the store uses areas
+                  group.area ? (
+                    <p key={`area-${group.area}`} className="col-span-6 px-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 first:pt-0">{group.area}</p>
+                  ) : null,
+                  ...group.tables.map(t => {
                   const busyTable = t.isOccupied || t.unpaidTotal > 0;
                   return (
                     <button
@@ -554,7 +561,8 @@ export const PosClassicPage = () => {
                       {t.unpaidTotal > 0 && <span className="block text-[9px] font-semibold">{rupees(t.unpaidTotal)}</span>}
                     </button>
                   );
-                })}
+                  }),
+                ])}
                 {data.tables.length === 0 && <p className="col-span-6 p-2 text-xs text-zinc-500">No tables set up.</p>}
               </div>
               {data.tables.length > 0 && (

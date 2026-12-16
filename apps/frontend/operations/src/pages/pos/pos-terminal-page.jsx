@@ -177,6 +177,7 @@ export const PosTerminalPage = () => {
                   <div className="flex items-center justify-between w-full gap-2">
                     <span className="font-bold">Table {t.tableNumber}</span>
                     <span className="text-[10px] text-stone-400">({t.capacity || 4}p)</span>
+                    {t.area && <span className="max-w-[96px] truncate text-[10px] text-stone-400">· {t.area}</span>}
                     <span className={`ml-auto px-1.5 rounded text-[9px] font-bold border ${badge.tone}`}>{badge.label}</span>
                   </div>
                 </SelectItem>
