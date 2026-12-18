@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@smo/ui';
-import { Cancel01Icon, PrinterIcon, Mail01Icon, Building02Icon, Loading03Icon, CheckmarkCircle02Icon, Alert01Icon, ArrowLeft01Icon } from 'hugeicons-react';
+import { Cancel01Icon, PrinterIcon, Invoice01Icon, Mail01Icon, Building02Icon, Loading03Icon, CheckmarkCircle02Icon, Alert01Icon, ArrowLeft01Icon } from 'hugeicons-react';
 import { validateGstin } from '@smo/shared/gst';
 import api from '../../lib/api';
-import { InvoiceDocument } from './invoice-document';
-import { printFullPage } from '../../lib/print-receipt';
+import { InvoiceDocument, InvoiceReceipt } from './invoice-document';
+import { printFullPage, printReceipt } from '../../lib/print-receipt';
 
 const errorText = (err, fallback) => err?.response?.data?.error?.message || err?.message || fallback;
 
@@ -144,6 +144,7 @@ export const InvoiceDialog = ({ storeId, orderId, invoiceId, startWithCorporate 
   const [emailTo, setEmailTo] = useState('');
   const [notice, setNotice] = useState('');
   const docRef = useRef(null);
+  const receiptRef = useRef(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -244,13 +245,18 @@ export const InvoiceDialog = ({ storeId, orderId, invoiceId, startWithCorporate 
               <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                 <InvoiceDocument ref={docRef} invoice={invoice} />
               </div>
+              {/* Roll-paper copy for "Print receipt"; never shown */}
+              <div aria-hidden="true" style={{ position: 'absolute', left: -10000, top: 0, width: 300 }}>
+                <InvoiceReceipt ref={receiptRef} invoice={invoice} />
+              </div>
             </div>
           )}
         </div>
 
         {invoice && mode === 'view' && (
           <div className="px-5 py-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => printFullPage(docRef.current)}><PrinterIcon size={15} className="mr-1.5" /> Print / PDF</Button>
+            <Button size="sm" onClick={() => printReceipt(receiptRef.current)} title="Print on the bill printer (roll paper)"><Invoice01Icon size={15} className="mr-1.5" /> Print receipt</Button>
+            <Button variant="outline" size="sm" onClick={() => printFullPage(docRef.current)} title="Full page, or save as PDF"><PrinterIcon size={15} className="mr-1.5" /> A4 / PDF</Button>
             <div className="flex items-center gap-1">
               <input
                 type="email"

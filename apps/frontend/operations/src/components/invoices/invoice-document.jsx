@@ -131,3 +131,101 @@ export const InvoiceDocument = React.forwardRef(({ invoice }, ref) => {
   );
 });
 InvoiceDocument.displayName = 'InvoiceDocument';
+
+const rupees = (n) => `₹${Number(n || 0).toFixed(2)}`;
+const line = { display: 'flex', justifyContent: 'space-between', gap: 8 };
+const dash = { borderBottom: '1px dashed #000', paddingBottom: 6, marginBottom: 6 };
+
+/**
+ * The same invoice as a narrow bill for a thermal roll (58/80 mm), printed with printReceipt().
+ * Inline styles + the receipt print classes: the print frame has no Tailwind.
+ */
+export const InvoiceReceipt = React.forwardRef(({ invoice }, ref) => {
+  if (!invoice) return null;
+  const s = invoice.snapshot || {};
+  const sup = s.supplier || {};
+  const b = invoice.billTo;
+  const isCreditNote = invoice.kind === 'CREDIT_NOTE';
+  const isTaxInvoice = sup.gstinValid !== false && sup.gstin;
+  const title = isCreditNote ? 'Credit Note' : isTaxInvoice ? 'Tax Invoice' : 'Bill';
+  const when = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(invoice.issuedAt));
+
+  return (
+    <div ref={ref} style={{ background: '#fff', color: '#000', fontFamily: "'Courier New', monospace", width: '100%' }}>
+      <div className="text-center mb-2" style={{ textAlign: 'center', marginBottom: 6 }}>
+        <div className="font-bold text-xl uppercase" style={{ fontWeight: 'bold', textTransform: 'uppercase' }}>{sup.tradeName || sup.legalName}</div>
+        {sup.tradeName && sup.legalName && sup.tradeName !== sup.legalName && <div>{sup.legalName}</div>}
+        {sup.outlet?.name && <div className="font-bold" style={{ fontWeight: 'bold' }}>{sup.outlet.name}</div>}
+        {(sup.outlet?.address || sup.registeredAddress) && <div>{sup.outlet?.address || sup.registeredAddress}</div>}
+        {sup.outlet?.phone && <div>Tel: {sup.outlet.phone}</div>}
+        {sup.gstin && <div>GSTIN: {sup.gstin}</div>}
+      </div>
+
+      <div className="text-center border-b pb-2 mb-2" style={{ ...dash, textAlign: 'center' }}>
+        <div className="font-bold uppercase tracking-wider" style={{ fontWeight: 'bold', textTransform: 'uppercase' }}>{title}</div>
+        <div>No: <span className="font-bold" style={{ fontWeight: 'bold' }}>{invoice.number}</span></div>
+        <div>{when}</div>
+        {invoice.relatedNumber && <div>{isCreditNote ? 'Against' : 'Replaces'} {invoice.relatedNumber}</div>}
+        {s.tableNumber != null && <div className="font-bold" style={{ fontWeight: 'bold' }}>Table: {s.tableNumber}</div>}
+        {invoice.status === 'CANCELLED' && <div className="font-bold" style={{ fontWeight: 'bold' }}>*** CANCELLED ***</div>}
+      </div>
+
+      {b && (
+        <div className="border-b pb-2 mb-2 text-xs" style={dash}>
+          <div className="font-bold" style={{ fontWeight: 'bold' }}>Billed to: {b.name}</div>
+          {b.gstin && <div>GSTIN: {b.gstin}</div>}
+          {b.address && <div>{b.address}</div>}
+          {b.employeeName && <div>Attn: {b.employeeName}{b.employeeId ? ` (${b.employeeId})` : ''}</div>}
+          {b.poNumber && <div>PO / Ref: {b.poNumber}</div>}
+        </div>
+      )}
+
+      <div className="border-b pb-2 mb-2" style={dash}>
+        <div className="flex justify-between font-bold mb-1" style={{ ...line, fontWeight: 'bold' }}>
+          <span className="flex-1">Item</span>
+          <span className="w-10 text-center">Qty</span>
+          <span className="w-16 text-right">Amt</span>
+        </div>
+        {(s.lines || []).map((l, i) => (
+          <div key={i} className="flex justify-between mb-1" style={line}>
+            <span className="flex-1 pr-2">{l.name}</span>
+            <span className="w-10 text-center">{l.quantity}</span>
+            <span className="w-16 text-right">{Number(l.amount) === 0 ? 'FREE' : Number(l.amount).toFixed(2)}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="border-b pb-2 mb-2" style={dash}>
+        <div className="flex justify-between" style={line}><span>Subtotal</span><span>{rupees(s.subTotal)}</span></div>
+        {s.discount > 0 && <div className="flex justify-between" style={line}><span>Discount</span><span>-{rupees(s.discount)}</span></div>}
+        {s.storeCredits > 0 && <div className="flex justify-between" style={line}><span>Store credits</span><span>-{rupees(s.storeCredits)}</span></div>}
+        {(s.taxes || []).map(t => (
+          <div key={t.name} className="flex justify-between" style={line}><span>{t.name} @ {t.rate}%</span><span>{rupees(t.amount)}</span></div>
+        ))}
+      </div>
+
+      <div className="flex justify-between font-bold text-base mb-2" style={{ ...line, fontWeight: 'bold' }}>
+        <span>{isCreditNote ? 'Credit total' : 'Total'}</span>
+        <span>{rupees(s.totalAmount)}</span>
+      </div>
+
+      {(s.payments || []).length > 0 && (
+        <div className="border-b pb-2 mb-2 text-xs" style={dash}>
+          <div className="font-bold mb-1 uppercase tracking-wider" style={{ fontWeight: 'bold' }}>{isCreditNote ? 'Refunded by' : 'Paid by'}</div>
+          {s.payments.map((p, i) => (
+            <div key={i} className="flex justify-between" style={line}>
+              <span>{CHANNEL[p.channel] || p.channel}</span>
+              <span>{rupees(Math.abs(p.amount))}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="text-center" style={{ textAlign: 'center' }}>
+        {!isTaxInvoice && !isCreditNote && <p className="text-xs">Not a tax invoice</p>}
+        <p>Thank you for visiting!</p>
+      </div>
+    </div>
+  );
+});
+InvoiceReceipt.displayName = 'InvoiceReceipt';
