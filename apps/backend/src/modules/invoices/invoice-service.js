@@ -97,11 +97,13 @@ async function buildSnapshot(prisma, storeId, ref) {
 
   let orders;
   let tableNumber = null;
+  let tableArea = null;
   if (ref.orderId) {
     const order = await prisma.order.findUnique({ where: { id: ref.orderId }, include: orderInclude });
     if (!order || order.storeId !== storeId) throw createHttpError(404, "Order not found");
     orders = [order];
     tableNumber = order.table?.tableNumber ?? null;
+    tableArea = order.table?.area ?? null;
   } else {
     const session = await prisma.tableSession.findUnique({ where: { id: ref.tableSessionId }, include: { table: true } });
     if (!session || session.storeId !== storeId) throw createHttpError(404, "Table bill not found");
@@ -117,6 +119,7 @@ async function buildSnapshot(prisma, storeId, ref) {
       orderBy: { createdAt: "asc" }
     })).filter(o => !paidAlone.has(o.id));
     tableNumber = session.table?.tableNumber ?? null;
+    tableArea = session.table?.area ?? null;
   }
   if (orders.length === 0) throw createHttpError(409, "Nothing to invoice on this bill");
 
@@ -154,6 +157,20 @@ async function buildSnapshot(prisma, storeId, ref) {
     where: { status: "PAID", ...(ref.orderId ? { orderId: ref.orderId } : { tableSessionId: ref.tableSessionId }) },
     select: { channel: true, amount: true, paidAt: true }
   });
+  // An order paid through its table bill has no payments of its own: use its share of the bill's split
+  const lone = ref.orderId ? orders[0] : null;
+  if (payments.length === 0 && lone?.tableSessionId && lone.paymentMethod) {
+    const sessionChannels = await prisma.payment.findMany({
+      where: { status: "PAID", tableSessionId: lone.tableSessionId, channel: { notIn: ["CASH", "DUES"] } },
+      distinct: ["channel"],
+      select: { channel: true }
+    });
+    const onlineChannel = sessionChannels.length === 1 ? sessionChannels[0].channel : "RAZORPAY";
+    const paidAt = lone.paidAt || null;
+    for (const [channel, amount] of [["CASH", lone.cashAmount], [onlineChannel, lone.onlineAmount], ["DUES", lone.duesAmount]]) {
+      if (amount > 0) payments.push({ channel, amount, paidAt });
+    }
+  }
 
   const supplier = supplierFrom(store);
   return {
@@ -162,6 +179,8 @@ async function buildSnapshot(prisma, storeId, ref) {
       supplier,
       placeOfSupply: supplier.stateCode ? { code: supplier.stateCode, name: supplier.stateName } : null,
       tableNumber,
+      // Tables in an area print as "Terrace 4"
+      tableArea,
       orderIds: orders.map(o => o.id),
       lines: [...lineMap.values()],
       subTotal,
@@ -540,6 +559,7 @@ async function issueRefundCreditNote(order, refund, actor = null) {
           supplier: snap.supplier,
           placeOfSupply: snap.placeOfSupply,
           tableNumber: snap.tableNumber,
+          tableArea: snap.tableArea ?? null,
           lines: [{ name: `Refund: ${refund.reason || "items not served"}`, sac: RESTAURANT_SAC, quantity: 1, rate: taxableValue, amount: taxableValue }],
           subTotal: taxableValue,
           discount: 0,

@@ -31,7 +31,8 @@ function timeLabel(date) {
 export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint = false, test = false, stationName = '' } = {}) {
   const p = PAPER[paper] || PAPER[80];
   const where = order.table
-    ? `TABLE ${order.table.tableNumber}`
+    // "TABLE TERRACE 4" for a table in an area, "TABLE 4" otherwise
+    ? `TABLE ${order.table.area ? `${order.table.area} ` : ''}${order.table.tableNumber}`.toUpperCase()
     : order.pickupNumber != null ? `PICKUP #${order.pickupNumber}` : (TYPE_LABEL[order.type] || 'Order').toUpperCase();
   // Packaged items (water, cans, dips) need no cooking, so they stay off the kitchen ticket
   const items = (order.items || []).filter(i => i.status !== 'REJECTED' && !i.menuItem?.isPackaged);

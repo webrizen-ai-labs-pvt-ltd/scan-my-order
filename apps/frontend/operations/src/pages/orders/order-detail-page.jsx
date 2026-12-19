@@ -12,10 +12,53 @@ import { Receipt } from '../../components/receipt';
 import { printReceipt } from '../../lib/print-receipt';
 import { OrderActivity } from '../../components/audit/order-activity';
 import { useOrderPage } from './use-order-page';
-import { ORDER_STATUSES, statusTone } from './order-status';
+import { statusTone } from './order-status';
+import {
+  explainMove, nextStep, statusLabel, friendlyStatusError, applyPath, actionHref, ACTION_LABEL,
+} from '../../lib/order-flow';
+import { tableLabel } from '../../lib/tables';
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const PAY_LABEL = { CASH: 'Cash', CARD: 'Card', UPI_OFFLINE: 'UPI', RAZORPAY: 'Online (UPI/Card)', DUES: 'Dues' };
+
+// Statuses staff can pick in the override (earlier ones are only set by the system)
+const OVERRIDE_TARGETS = ['PROCESSING', 'READY', 'SERVED', 'SETTLED', 'CANCELLED'];
+
+/**
+ * Says why a status change can't be made in one go, and what to do instead.
+ * For a skipped step it offers to do every step in order.
+ */
+export const StatusMovePanel = ({ target, info, busy, onRun, onGo, onClose }) => {
+  const skip = info.state === 'skip';
+  const steps = info.path.length;
+  return (
+    <div
+      role="alert"
+      className={`rounded-lg border p-3 text-xs leading-relaxed ${skip
+        ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-100'
+        : 'border-zinc-300 bg-zinc-50 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-100'}`}
+    >
+      <p className="text-sm font-semibold flex items-center gap-1.5">
+        <AlertCircleIcon size={15} className="shrink-0" />
+        {skip ? `Can’t go straight to ${statusLabel(target)}` : `Can’t change to ${statusLabel(target)}`}
+      </p>
+      {info.why && <p className="mt-1"><span className="font-semibold">Why: </span>{info.why}</p>}
+      {info.whatToDo && <p className="mt-0.5"><span className="font-semibold">What to do: </span>{info.whatToDo}</p>}
+      {skip && <p className="mt-1 text-[11px] opacity-75">Steps: {info.path.map(statusLabel).join(' → ')}</p>}
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        {skip && (
+          <Button size="sm" disabled={busy} onClick={onRun} className="bg-amber-600 hover:bg-amber-700 text-white">
+            {busy ? <><Loading03Icon size={14} className="animate-spin" /> Working…</> : steps === 2 ? 'Do both steps' : `Do all ${steps} steps`}
+          </Button>
+        )}
+        {info.action && onGo && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={onGo}>{ACTION_LABEL[info.action]}</Button>
+        )}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onClose}>Close</Button>
+      </div>
+    </div>
+  );
+};
 
 const Section = ({ title, children, className = '' }) => (
   <section className={`rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 ${className}`}>
@@ -34,25 +77,45 @@ export const OrderDetailPage = () => {
   const [updating, setUpdating] = useState(false);
   const [comping, setComping] = useState(false);
   const [feedback, setFeedback] = useState({ text: '', error: false });
+  // A status the user picked that needs explaining: { target, info }
+  const [move, setMove] = useState(null);
   const receiptRef = useRef(null);
 
-  const changeStatus = async (next) => {
-    if (!order || order.status === next) return;
-    if (next === 'CANCELLED') {
-      navigate(`/dashboard/orders/${orderId}/cancel${query}`);
-      return;
-    }
+  /** Applies each status in `path` in turn; stops at the first refusal and says why */
+  const runPath = async (path) => {
     setUpdating(true);
     setFeedback({ text: '', error: false });
-    try {
-      const res = await api.patch(`/stores/${storeId}/orders/${orderId}/status`, { status: next });
-      setOrder(prev => ({ ...prev, ...res.data.data, status: next }));
-      setFeedback({ text: `Status changed to ${next.replace('_', ' ').toLowerCase()}.`, error: false });
-    } catch (err) {
-      setFeedback({ text: err?.response?.data?.error?.message || 'Could not change the status', error: true });
-    } finally {
-      setUpdating(false);
+    let last = order.status;
+    const { done, error: err } = await applyPath(path, async (status) => {
+      const res = await api.patch(`/stores/${storeId}/orders/${orderId}/status`, { status });
+      const updated = res.data.data || {};
+      last = updated.status || status;
+      setOrder(prev => ({ ...prev, ...updated, status: last }));
+      return updated;
+    });
+    setUpdating(false);
+    setMove(null);
+    if (err) {
+      const so = done.length ? `Done: ${done.map(statusLabel).join(', ')}. Then stopped: ` : '';
+      setFeedback({ text: so + friendlyStatusError(err, 'Could not change the status.'), error: true });
+    } else {
+      setFeedback({ text: `Order is now ${statusLabel(last)}.`, error: false });
     }
+  };
+
+  const pickStatus = (target) => {
+    if (!order || updating) return;
+    const info = explainMove(order, target, user?.role);
+    if (info.state === 'current') return;
+    if (info.state === 'ok') {
+      setMove(null);
+      // Cancelling needs a reason, collected on the cancel page
+      if (target === 'CANCELLED') navigate(`/dashboard/orders/${orderId}/cancel${query}`);
+      else runPath(info.path);
+      return;
+    }
+    setFeedback({ text: '', error: false });
+    setMove({ target, info });
   };
 
   const paid = Boolean(order?.paidAt) || order?.status === 'SETTLED';
@@ -69,12 +132,12 @@ export const OrderDetailPage = () => {
           <div className="min-w-0">
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50 truncate">
               Order #{orderId.slice(-6).toUpperCase()}
-              {order && <span className="font-normal text-zinc-500"> · {order.table ? `Table ${order.table.tableNumber}` : order.origin}</span>}
+              {order && <span className="font-normal text-zinc-500"> · {order.table ? tableLabel(order.table) : order.origin}</span>}
             </h1>
             {order && <p className="text-xs text-zinc-500">{new Date(order.createdAt).toLocaleString()} · {order.paymentModel}</p>}
           </div>
         </div>
-        {order && <Badge className={`border-none shrink-0 ${statusTone(order.status)}`}>{order.status.replace('_', ' ')}</Badge>}
+        {order && <Badge className={`border-none shrink-0 ${statusTone(order.status)}`}>{statusLabel(order.status)}</Badge>}
       </div>
 
       {error && !order && (
@@ -247,24 +310,56 @@ export const OrderDetailPage = () => {
             </Section>
 
             {isManager && (
-              <Section title="Status override">
-                <p className="text-xs text-zinc-500 mb-3">Changes the order state directly. Inventory is reconciled automatically.</p>
+              <Section title="Change status">
+                <p className="text-xs text-zinc-500 mb-3">
+                  Now: <span className="font-semibold text-zinc-800 dark:text-zinc-200">{statusLabel(order.status)}</span>
+                  {nextStep(order) && <> · Next step: <span className="font-semibold text-emerald-700 dark:text-emerald-400">{statusLabel(nextStep(order))}</span></>}
+                  {order.status === 'SERVED' && !paid && <> · Next step: take the payment at checkout</>}
+                </p>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {ORDER_STATUSES.map(st => (
-                    <button
-                      key={st}
-                      type="button"
-                      disabled={order.status === st || updating}
-                      onClick={() => changeStatus(st)}
-                      className={`px-2 py-1.5 rounded-lg text-xs font-semibold border ${order.status === st
-                        ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white'
-                        : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-zinc-400 disabled:opacity-50'}`}
-                    >
-                      {st.replace('_', ' ')}
-                    </button>
-                  ))}
+                  {OVERRIDE_TARGETS.map(st => {
+                    const info = explainMove(order, st, user?.role);
+                    const isNext = nextStep(order) === st && info.state === 'ok';
+                    const picked = move?.target === st;
+                    const look = info.state === 'current'
+                      ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white'
+                      : info.state === 'skip'
+                        ? 'bg-amber-50 text-amber-900 border-amber-300 hover:border-amber-500 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-800/60'
+                        : info.state === 'blocked'
+                          ? 'bg-zinc-50 text-zinc-400 border-dashed border-zinc-300 dark:bg-zinc-900 dark:text-zinc-500 dark:border-zinc-700'
+                          : isNext
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-400 hover:border-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-700'
+                            : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-zinc-400';
+                    const hint = info.state === 'current' ? 'Now' : info.state === 'skip' ? 'Skips a step' : info.state === 'blocked' ? 'Not now — tap to see why' : isNext ? 'Next step' : '';
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        disabled={info.state === 'current' || updating}
+                        aria-pressed={picked}
+                        onClick={() => pickStatus(st)}
+                        title={info.state === 'blocked' || info.state === 'skip' ? info.why : undefined}
+                        className={`px-2 py-1.5 rounded-lg text-xs font-semibold border text-left disabled:cursor-default ${look} ${picked ? 'ring-2 ring-offset-1 ring-amber-400 dark:ring-offset-zinc-900' : ''} ${updating && info.state !== 'current' ? 'opacity-60' : ''}`}
+                      >
+                        {statusLabel(st)}
+                        {hint && <span className="block text-[10px] font-normal opacity-80">{hint}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
-                <p className="mt-2 text-[11px] text-zinc-400 flex items-center gap-1"><Shield01Icon size={12} /> {user?.role.replace('_', ' ').toLowerCase()}</p>
+                {move && (
+                  <div className="mt-3">
+                    <StatusMovePanel
+                      target={move.target}
+                      info={move.info}
+                      busy={updating}
+                      onRun={() => runPath(move.info.path)}
+                      onGo={move.info.action ? () => navigate(actionHref(move.info.action, order, query)) : null}
+                      onClose={() => setMove(null)}
+                    />
+                  </div>
+                )}
+                <p className="mt-2 text-[11px] text-zinc-400 flex items-center gap-1"><Shield01Icon size={12} /> {user?.role.replace('_', ' ').toLowerCase()} · stock is updated automatically</p>
               </Section>
             )}
           </div>

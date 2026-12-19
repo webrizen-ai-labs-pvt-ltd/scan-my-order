@@ -8,6 +8,7 @@ import { usePos } from './pos-layout';
 import { usePosCartStore } from '../../store/pos-cart-store';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { CorporateForm, InvoiceDialog } from '../../components/invoices/invoice-dialog';
+import { tableLabel } from '../../lib/tables';
 
 /**
  * Loads the order or table bill behind /dashboard/pos/checkout/:kind/:id/...
@@ -97,7 +98,7 @@ export const PosCorporateDetailsPage = () => {
     }
   };
 
-  const label = isDraft ? 'New order' : isTable ? `Table ${bill?.session?.tableNumber ?? ''}` : `Order #${id.slice(-6).toUpperCase()}`;
+  const label = isDraft ? 'New order' : isTable ? (tableLabel({ tableNumber: bill?.session?.tableNumber, area: bill?.session?.tableArea }) || 'Table') : `Order #${id.slice(-6).toUpperCase()}`;
 
   return (
     <div className="h-full overflow-y-auto">

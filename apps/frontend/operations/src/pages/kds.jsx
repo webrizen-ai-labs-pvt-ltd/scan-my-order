@@ -11,6 +11,7 @@ import { subscribeStore } from '../lib/live-stream';
 import { orderPlaceLabel, orderGuestLabel } from '../lib/order-place';
 import { printStationTicket, printsHere, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
 import { usePrintStations } from '../lib/use-print-stations';
+import { friendlyStatusError } from '../lib/order-flow';
 
 /** 12m · 4h 46m · 2d 3h — compact wait time for kitchen tickets */
 function formatWait(minutes) {
@@ -233,7 +234,7 @@ export const KDS = () => {
       
     } catch (err) {
       console.error(err);
-      showToast('Failed to update order', 'error');
+      showToast(friendlyStatusError(err, 'Could not mark this order Ready'), 'error');
       // Revert animation state
       setCompletingTickets(prev => {
          const newSet = new Set(prev);

@@ -4,6 +4,7 @@ import { Loading03Icon, Store01Icon, Cancel01Icon, CheckmarkCircle02Icon, Alert0
 import api from '../lib/api';
 import { useStoreSelection } from '../hooks/use-store-selection';
 import { OrderActivity } from '../components/audit/order-activity';
+import { tableLabel } from '../lib/tables';
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const startOfDay = (daysAgo = 0) => {
@@ -297,7 +298,7 @@ export const Leakages = () => {
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
                           <span>by <span className="text-zinc-700 dark:text-zinc-300">{e.actorName}</span></span>
                           {e.reason && <span className="rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-zinc-700 dark:text-zinc-300 break-words">{e.reason}</span>}
-                          {e.data?.table != null && <span>Table {e.data.table}</span>}
+                          {e.data?.table != null && <span>{tableLabel({ tableNumber: e.data.table, area: e.data.tableArea })}</span>}
                           {e.orderId ? (
                             <button type="button" onClick={() => setOpenOrderId(e.orderId)} className="font-mono underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100" title="Show this order's full history">
                               #{e.orderId.slice(-6).toUpperCase()}

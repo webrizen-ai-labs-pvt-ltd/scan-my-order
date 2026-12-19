@@ -10,6 +10,7 @@ import { CartPanel } from '../../components/pos/cart-panel';
 import { ModifierDialog } from '../../components/pos/modifier-dialog';
 import { PosIngredientCustomizerModal } from '../../components/pos-ingredient-customizer-modal';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
+import { tableLabel } from '../../lib/tables';
 
 const tableBadge = (t) => {
   if (t.isOccupied) return { label: t.activePin ? `Occupied · PIN ${t.activePin}` : 'Occupied', tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20' };
@@ -135,12 +136,12 @@ export const PosTerminalPage = () => {
       };
       const res = await api.post(`/stores/${storeId}/orders`, payload);
       const { order } = res.data.data;
-      const tableNumber = selectedTable?.tableNumber;
+      const tableName = selectedTable ? tableLabel(selectedTable) : '';
       cart.clear();
       data.refreshTables();
 
       if (mode === 'KITCHEN') {
-        toast(tableNumber ? `Sent to kitchen · added to Table ${tableNumber}'s bill` : 'Sent to kitchen', 'success');
+        toast(tableName ? `Sent to kitchen · added to ${tableName}'s bill` : 'Sent to kitchen', 'success');
       } else {
         navigate(`/dashboard/pos/checkout/order/${order.id}`);
       }
@@ -175,9 +176,8 @@ export const PosTerminalPage = () => {
               return (
                 <SelectItem key={t.id} value={t.id} className="text-xs py-1.5">
                   <div className="flex items-center justify-between w-full gap-2">
-                    <span className="font-bold">Table {t.tableNumber}</span>
+                    <span className="font-bold">{tableLabel(t)}</span>
                     <span className="text-[10px] text-stone-400">({t.capacity || 4}p)</span>
-                    {t.area && <span className="max-w-[96px] truncate text-[10px] text-stone-400">· {t.area}</span>}
                     <span className={`ml-auto px-1.5 rounded text-[9px] font-bold border ${badge.tone}`}>{badge.label}</span>
                   </div>
                 </SelectItem>
@@ -212,6 +212,7 @@ export const PosTerminalPage = () => {
         selectedTable={selectedTable}
         totals={totals}
         promo={promo}
+        promos={data.promos}
         onApplyPromo={applyPromo}
         onRemovePromo={() => cart.setPromo(null)}
         onSetOrderType={cart.setOrderType}

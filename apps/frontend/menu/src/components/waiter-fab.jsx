@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import waiterImg from '@smo/shared/assets/images/waiter-sm.png';
 import './waiter-fab.css';
+import { tableLabel } from '../lib/table-label';
 
 const MAX_NUDGES = 3; // after the greeting, per page load, so he never gets annoying
 const NUDGE_EVERY_MS = 30000;
@@ -23,7 +24,7 @@ const NUDGES = [
 ];
 
 const statusLine = (call, tableNumber) => {
-  if (call.status === 'ACKNOWLEDGED') return `On my way to table ${tableNumber}! 🏃`;
+  if (call.status === 'ACKNOWLEDGED') return `On my way to ${tableLabel(tableNumber, call.tableArea)}! 🏃`;
   if (call.escalationLevel >= 2) return 'Hang tight, getting you help! 🙏';
   return 'Coming right up! ⏳';
 };

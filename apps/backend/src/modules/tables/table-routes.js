@@ -50,6 +50,18 @@ router.post("/release", asyncHandler(async (req, res) => {
   res.json(createApiResponse(await releaseTables(req.user, req.params.storeId, req.body)));
 }));
 
+// POST /api/stores/:storeId/tables/:id/free  { reason? }  (guests left: close the bill, clear calls)
+router.post("/:id/free", asyncHandler(async (req, res) => {
+  const { freeTable } = require("./table-service");
+  res.json(createApiResponse(await freeTable(req.user, req.params.storeId, req.params.id, req.body)));
+}));
+
+// POST /api/stores/:storeId/tables/:id/move  { toTableId }  (shift the open bill to another table)
+router.post("/:id/move", asyncHandler(async (req, res) => {
+  const { moveTableBill } = require("./table-service");
+  res.json(createApiResponse(await moveTableBill(req.user, req.params.storeId, req.params.id, req.body)));
+}));
+
 // POST /api/stores/:storeId/tables/:id/terminate-session
 router.post("/:id/terminate-session", asyncHandler(async (req, res) => {
   const { terminateTableSession } = require("./table-service");

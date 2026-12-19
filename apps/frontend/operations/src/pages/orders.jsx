@@ -10,6 +10,9 @@ import {
 } from '@smo/ui';
 import { Search01Icon, Store01Icon, CheckmarkCircle02Icon, AlertCircleIcon } from 'hugeicons-react';
 import { ORDER_STATUSES, statusTone } from './orders/order-status';
+import { StatusMovePanel } from './orders/order-detail-page';
+import { explainMove, statusLabel, friendlyStatusError, applyPath, actionHref } from '../lib/order-flow';
+import { tableLabel } from '../lib/tables';
 
 const PAYMENT_MODELS = ['PREPAID', 'POSTPAID'];
 const ORIGINS = ['POS', 'QR_MENU', 'KIOSK', 'AGGREGATOR'];
@@ -40,6 +43,8 @@ export const Orders = () => {
   const [pagination, setPagination] = useState({ total: 0, pages: 1, current: 1 });
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const [feedback, setFeedback] = useState({ text: '', error: false });
+  // One row's status pick that needs explaining: { orderId, target, info }
+  const [move, setMove] = useState(null);
 
   /** Updates URL params; any filter change goes back to page 1 */
   const setFilter = useCallback((changes) => {
@@ -89,24 +94,42 @@ export const Orders = () => {
   const storeQuery = storeId && !ownStoreId ? `?store=${storeId}` : '';
   const openOrder = (id) => navigate(`/dashboard/orders/${id}${storeQuery}`);
 
-  const quickStatus = async (order, next) => {
-    if (order.status === next) return;
-    // Cancelling needs a reason, collected on the cancel page
-    if (next === 'CANCELLED') {
-      navigate(`/dashboard/orders/${order.id}/cancel${storeQuery}`);
-      return;
-    }
+  /** Applies each status in `path` to one order in turn; stops at the first refusal */
+  const runPath = async (order, path) => {
+    const ref = `#${order.id.slice(-6).toUpperCase()}`;
     setUpdatingOrderId(order.id);
     setFeedback({ text: '', error: false });
-    try {
-      const res = await api.patch(`/stores/${storeId}/orders/${order.id}/status`, { status: next });
-      setOrders(prev => prev.map(o => (o.id === order.id ? { ...o, ...res.data.data, status: next } : o)));
-      setFeedback({ text: `Order #${order.id.slice(-6).toUpperCase()} changed to ${next.replace('_', ' ').toLowerCase()}.`, error: false });
-    } catch (err) {
-      setFeedback({ text: 'Could not change the status: ' + (err.response?.data?.error?.message || err.message), error: true });
-    } finally {
-      setUpdatingOrderId(null);
+    let last = order.status;
+    const { done, error: err } = await applyPath(path, async (status) => {
+      const res = await api.patch(`/stores/${storeId}/orders/${order.id}/status`, { status });
+      const updated = res.data.data || {};
+      last = updated.status || status;
+      setOrders(prev => prev.map(o => (o.id === order.id ? { ...o, ...updated, status: last } : o)));
+      return updated;
+    });
+    setUpdatingOrderId(null);
+    setMove(null);
+    if (err) {
+      const so = done.length ? `Done: ${done.map(statusLabel).join(', ')}. Then stopped: ` : '';
+      setFeedback({ text: `Order ${ref}: ${so}${friendlyStatusError(err, 'Could not change the status.')}`, error: true });
+    } else {
+      setFeedback({ text: `Order ${ref} is now ${statusLabel(last)}.`, error: false });
     }
+  };
+
+  const quickStatus = (order, next) => {
+    const info = explainMove(order, next, user?.role);
+    if (info.state === 'current') return;
+    if (info.state === 'ok') {
+      setMove(null);
+      // Cancelling needs a reason, collected on the cancel page
+      if (next === 'CANCELLED') navigate(`/dashboard/orders/${order.id}/cancel${storeQuery}`);
+      else runPath(order, info.path);
+      return;
+    }
+    // A skipped step or a blocked move: explain it under the row instead of failing
+    setFeedback({ text: '', error: false });
+    setMove({ orderId: order.id, target: next, info });
   };
 
   return (
@@ -133,7 +156,7 @@ export const Orders = () => {
                 <SelectTrigger className="w-[160px]"><SelectValue placeholder="Status" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
-                  {ORDER_STATUSES.map(s => <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>)}
+                  {ORDER_STATUSES.map(s => <SelectItem key={s} value={s}>{statusLabel(s)}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={paymentModel} onValueChange={(v) => setFilter({ payment: v })}>
@@ -197,10 +220,11 @@ export const Orders = () => {
                 </TableRow>
               ) : (
                 orders.map((order) => (
-                  <TableRow key={order.id} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50" onClick={() => openOrder(order.id)}>
+                  <React.Fragment key={order.id}>
+                  <TableRow className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50" onClick={() => openOrder(order.id)}>
                     <TableCell className="font-medium text-xs font-mono">{order.id.slice(-8).toUpperCase()}</TableCell>
                     <TableCell>{new Date(order.createdAt).toLocaleString()}</TableCell>
-                    <TableCell>{order.table ? `Table ${order.table.tableNumber}` : order.origin}</TableCell>
+                    <TableCell>{order.table ? tableLabel(order.table) : order.origin}</TableCell>
                     <TableCell className="text-xs font-semibold">{order.paymentModel}</TableCell>
                     <TableCell className="text-xs font-mono text-zinc-500">{order.invoice?.number || '—'}</TableCell>
                     <TableCell onClick={(e) => isManager && e.stopPropagation()}>
@@ -212,12 +236,16 @@ export const Orders = () => {
                           className={`text-xs font-bold px-2.5 py-1 rounded-full border-0 cursor-pointer focus:ring-2 focus:ring-zinc-400 focus:outline-none ${statusTone(order.status)}`}
                           title="Change status"
                         >
-                          {ORDER_STATUSES.map(s => (
-                            <option key={s} value={s} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white font-medium">{s.replace('_', ' ')}</option>
-                          ))}
+                          {ORDER_STATUSES.map(s => {
+                            const st = s === order.status ? 'current' : explainMove(order, s, user?.role).state;
+                            const note = st === 'skip' ? ' · skips a step' : st === 'blocked' ? ' · not now' : '';
+                            return (
+                              <option key={s} value={s} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white font-medium">{statusLabel(s)}{note}</option>
+                            );
+                          })}
                         </select>
                       ) : (
-                        <Badge className={`border-none ${statusTone(order.status)}`}>{order.status.replace('_', ' ')}</Badge>
+                        <Badge className={`border-none ${statusTone(order.status)}`}>{statusLabel(order.status)}</Badge>
                       )}
                     </TableCell>
                     <TableCell className="text-right font-bold">
@@ -225,6 +253,21 @@ export const Orders = () => {
                       ₹{order.totalAmount}
                     </TableCell>
                   </TableRow>
+                  {move?.orderId === order.id && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell colSpan={7} className="py-2">
+                        <StatusMovePanel
+                          target={move.target}
+                          info={move.info}
+                          busy={updatingOrderId === order.id}
+                          onRun={() => runPath(order, move.info.path)}
+                          onGo={move.info.action ? () => navigate(actionHref(move.info.action, order, `?store=${storeId}`)) : null}
+                          onClose={() => setMove(null)}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </React.Fragment>
                 ))
               )}
             </TableBody>

@@ -9,6 +9,7 @@ import api from '../lib/api';
 import { subscribeStore } from '../lib/live-stream';
 import { useAuthStore } from '../store/authStore';
 import { STATUSES, localDateStr, shiftDate, formatDay, formatTime, useReservationStore } from './reservations/reservation-utils';
+import { tableLabel } from '../lib/tables';
 
 const FILTERS = ['ALL', 'CONFIRMED', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'];
 
@@ -125,7 +126,7 @@ export const Reservations = () => {
     const q = search.trim().toLowerCase();
     return reservations
       .filter(r => status === 'ALL' || r.status === status)
-      .filter(r => !q || r.guestName?.toLowerCase().includes(q) || r.guestPhone?.includes(q) || String(r.table?.tableNumber).includes(q))
+      .filter(r => !q || r.guestName?.toLowerCase().includes(q) || r.guestPhone?.includes(q) || String(r.table?.tableNumber).includes(q) || r.table?.area?.toLowerCase().includes(q))
       .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
   }, [reservations, status, search]);
 
@@ -262,12 +263,12 @@ export const Reservations = () => {
                     <UserGroupIcon size={14} className="text-zinc-400" /> {r.partySize}
                   </div>
                   <div className="hidden md:block text-sm text-zinc-700 dark:text-zinc-300">
-                    Table {r.table?.tableNumber ?? '?'}
+                    {r.table ? tableLabel(r.table) : 'Table ?'}
                     <span className="block text-xs text-zinc-400">{r.table?.capacity} seats</span>
                   </div>
                   <div className="hidden md:block"><StatusPill status={r.status} /></div>
                   <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                    <span className="md:hidden text-xs text-zinc-500 mr-auto">T{r.table?.tableNumber} · {r.partySize} guests · <StatusPill status={r.status} /></span>
+                    <span className="md:hidden text-xs text-zinc-500 mr-auto">{tableLabel(r.table, { short: true })} · {r.partySize} guests · <StatusPill status={r.status} /></span>
                     {actions.map(a => (
                       <Button
                         key={a.to}

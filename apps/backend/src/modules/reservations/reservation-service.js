@@ -2,6 +2,7 @@ const { getPrismaClient } = require("../../lib/prisma");
 const { createHttpError } = require("../../middleware/error-handler");
 const { verifyStoreAccess } = require("../menu/menu-service");
 const { broadcastToStore } = require("../orders/sse-service");
+const { tableLabel } = require("../../lib/table-label");
 
 /**
  * Get reservations for a store with optional date, status, and table filters
@@ -43,6 +44,7 @@ async function getReservations(actor, storeId, filters = {}) {
         select: {
           id: true,
           tableNumber: true,
+          area: true,
           capacity: true,
           isActive: true
         }
@@ -100,6 +102,7 @@ async function checkTableAvailability(actor, storeId, params = {}) {
     return {
       tableId: tbl.id,
       tableNumber: tbl.tableNumber,
+      area: tbl.area ?? null,
       capacity: tbl.capacity,
       isAvailable,
       conflictingReservation: conflict ? {
@@ -166,7 +169,7 @@ async function createReservation(actor, storeId, input) {
   if (conflict) {
     const conflictStart = new Date(conflict.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const conflictEnd = new Date(conflict.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    throw createHttpError(409, `Table ${table.tableNumber} is already reserved by ${conflict.guestName} from ${conflictStart} to ${conflictEnd}`);
+    throw createHttpError(409, `${tableLabel(table)} is already reserved by ${conflict.guestName} from ${conflictStart} to ${conflictEnd}`);
   }
 
   let validCreatedById = null;
@@ -198,6 +201,7 @@ async function createReservation(actor, storeId, input) {
         select: {
           id: true,
           tableNumber: true,
+          area: true,
           capacity: true
         }
       },
@@ -290,7 +294,7 @@ async function updateReservation(actor, storeId, reservationId, input) {
     if (conflict) {
       const conflictStart = new Date(conflict.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const conflictEnd = new Date(conflict.endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      throw createHttpError(409, `Table ${conflict.table.tableNumber} is already reserved by ${conflict.guestName} from ${conflictStart} to ${conflictEnd}`);
+      throw createHttpError(409, `${tableLabel(conflict.table)} is already reserved by ${conflict.guestName} from ${conflictStart} to ${conflictEnd}`);
     }
   }
 
@@ -302,6 +306,7 @@ async function updateReservation(actor, storeId, reservationId, input) {
         select: {
           id: true,
           tableNumber: true,
+          area: true,
           capacity: true
         }
       },

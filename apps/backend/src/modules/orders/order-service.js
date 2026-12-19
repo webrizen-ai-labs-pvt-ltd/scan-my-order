@@ -11,6 +11,7 @@ const { syncTablePromo } = require("./bill-promo-service");
 const { SYSTEM_OPEN_ITEM_NAME, SYSTEM_OPEN_CATEGORY_NAME } = require("../menu/system-items");
 const { checkIndianMobile } = require("../../lib/phone");
 const { estimatePrepMinutes } = require("./eta-service");
+const { tableLabel } = require("../../lib/table-label");
 const { 
   openItemRecordCache, 
   invalidateMaterialsCache, 
@@ -400,7 +401,7 @@ async function resolveTableSession(prisma, storeId, tableId, origin, input) {
 
 /** Where an order is: "Table 4", "Pickup #23" or "Order #AB12CD" (for notifications) */
 function orderPlace(order) {
-  if (order.table?.tableNumber != null) return `Table ${order.table.tableNumber}`;
+  if (order.table?.tableNumber != null) return tableLabel(order.table);
   if (order.pickupNumber != null) return `Pickup #${order.pickupNumber}`;
   return `Order #${order.id.slice(-6).toUpperCase()}`;
 }
@@ -760,6 +761,7 @@ async function createOrder(storeId, actor, origin, input) {
       paymentModel,
       status,
       table: order.table?.tableNumber ?? null,
+      tableArea: order.table?.area ?? null,
       items: describeItems(order.items.map(serializeOrderItem)),
       promo: promo?.code || null,
       walletDiscount: totals.walletDiscount || 0
@@ -779,6 +781,7 @@ async function createOrder(storeId, actor, origin, input) {
       data: {
         forOrderId: comp.original.id,
         table: order.table?.tableNumber ?? null,
+        tableArea: order.table?.area ?? null,
         replaced: comp.replaced,
         items: order.items.map(i => ({ name: serializeOrderItem(i).displayName, quantity: i.quantity, price: i.compValue }))
       }
@@ -1329,7 +1332,8 @@ const STATUS_TRANSITIONS = {
 // Extra role limits on top of STATUS_TRANSITIONS
 const ROLE_ALLOWED_TARGETS = {
   KITCHEN_STAFF: ['READY'],
-  WAITER: ['PROCESSING', 'SERVED', 'CANCELLED'],
+  // Waiters may also mark food ready: in some restaurants they run the kitchen display
+  WAITER: ['PROCESSING', 'READY', 'SERVED', 'CANCELLED'],
   CASHIER: ['PROCESSING', 'READY', 'SERVED', 'SETTLED', 'CANCELLED']
 };
 
@@ -1532,7 +1536,7 @@ async function updateOrderStatus(actor, storeId, orderId, newStatus, isSystem = 
         storeId,
         type: 'ORDER_PROCESSING',
         title: 'Order Cooking',
-        body: `Table ${tableNum}: Order #${shortId} is being prepared in the kitchen.`,
+        body: `${orderPlace(updatedOrder)}: Order #${shortId} is being prepared in the kitchen.`,
         data: { orderId: updatedOrder.id, tableNumber: tableNum, sound: 'notification.mp3', url: '/kds' },
         target: { roles: ['KITCHEN_STAFF', 'STORE_MANAGER'], storeId }
       }).catch(() => {});
@@ -1583,7 +1587,7 @@ async function updateOrderStatus(actor, storeId, orderId, newStatus, isSystem = 
         storeId,
         type: 'ORDER_SETTLED',
         title: 'Order Settled',
-        body: `Table ${tableNum}: Order #${shortId} settled for ₹${updatedOrder.totalAmount}.`,
+        body: `${orderPlace(updatedOrder)}: Order #${shortId} settled for ₹${updatedOrder.totalAmount}.`,
         data: { orderId: updatedOrder.id, tableNumber: tableNum, sound: 'notification.mp3', url: '/pos' },
         target: { roles: ['STORE_MANAGER', 'WAITER'], storeId }
       }).catch(() => {});
@@ -1602,7 +1606,7 @@ async function updateOrderStatus(actor, storeId, orderId, newStatus, isSystem = 
         storeId,
         type: 'ORDER_CANCELLED',
         title: 'Order Cancelled',
-        body: `Table ${tableNum}: Order #${shortId} was cancelled — ${updatedOrder.cancelReason}.`,
+        body: `${orderPlace(updatedOrder)}: Order #${shortId} was cancelled — ${updatedOrder.cancelReason}.`,
         data: { orderId: updatedOrder.id, tableNumber: tableNum, sound: 'notification.mp3' },
         target: { storeId }
       }).catch(() => {});
@@ -1629,7 +1633,9 @@ async function updateOrderStatus(actor, storeId, orderId, newStatus, isSystem = 
 }
 
 // 3b. KITCHEN REJECTIONS
-const KITCHEN_REJECT_ROLES = ['KITCHEN_STAFF', 'STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
+// Who may run the kitchen display: tick items ready, can't make, delay, recall.
+// Waiters are included because in some restaurants they handle the KDS.
+const KITCHEN_REJECT_ROLES = ['KITCHEN_STAFF', 'WAITER', 'STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
 
 /**
  * Kitchen can't make some (or all) items of an order.
@@ -1646,7 +1652,7 @@ const KITCHEN_REJECT_ROLES = ['KITCHEN_STAFF', 'STORE_MANAGER', 'TENANT_ADMIN', 
  */
 async function rejectOrderItems(actor, storeId, orderId, input = {}) {
   if (!KITCHEN_REJECT_ROLES.includes(actor.role)) {
-    throw createHttpError(403, "Only kitchen staff and managers can reject items");
+    throw createHttpError(403, "Only kitchen staff, waiters and managers can reject items");
   }
   await verifyStoreAccess(actor, storeId);
 
@@ -1762,11 +1768,12 @@ async function rejectOrderItems(actor, storeId, orderId, input = {}) {
   invalidateTablesCache(storeId);
   const updatedOrder = await getOrderById(storeId, orderId);
   const tableNumber = order.table?.tableNumber;
-  const where = tableNumber ? `Table ${tableNumber}` : `Order #${orderId.slice(-6).toUpperCase()}`;
+  const where = tableNumber ? tableLabel(order.table) : `Order #${orderId.slice(-6).toUpperCase()}`;
   const itemsText = itemLabels.join(', ');
   const event = {
     orderId,
     tableNumber: tableNumber ?? null,
+    tableArea: order.table?.area ?? null,
     items: itemLabels,
     reason,
     wholeOrder,
@@ -1846,7 +1853,7 @@ const DELAY_OPTIONS = [5, 10, 15, 20, 30];
 
 function assertKitchenActor(actor) {
   if (!KITCHEN_REJECT_ROLES.includes(actor.role)) {
-    throw createHttpError(403, "Only kitchen staff and managers can do this");
+    throw createHttpError(403, "Only kitchen staff, waiters and managers can do this");
   }
 }
 
@@ -1886,7 +1893,7 @@ async function setOrderItemReady(actor, storeId, orderId, itemId, ready = true) 
   });
 
   const label = `${item.quantity}× ${serializeOrderItem(item).displayName}`;
-  broadcastToStore(storeId, 'ORDER_ITEM_READY', { orderId, itemId, ready, label, tableNumber: order.table?.tableNumber ?? null });
+  broadcastToStore(storeId, 'ORDER_ITEM_READY', { orderId, itemId, ready, label, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null });
   if (ready) {
     sendNotification({
       storeId,
@@ -1931,7 +1938,7 @@ async function serveOrderItem(actor, storeId, orderId, itemId) {
   const claim = await prisma.orderItem.updateMany({ where: { id: itemId, servedAt: null }, data: { servedAt: new Date(), servedById: actor.id } });
   if (claim.count > 0) {
     await logOrderEvent({ storeId, orderId, tableSessionId: order.tableSessionId, type: 'ITEM_SERVED', actor, data: { item: label } });
-    broadcastToStore(storeId, 'ORDER_ITEM_SERVED', { orderId, itemId, label, tableNumber: order.table?.tableNumber ?? null });
+    broadcastToStore(storeId, 'ORDER_ITEM_SERVED', { orderId, itemId, label, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null });
   }
 
   const unserved = order.items.filter(i => i.status === 'ACTIVE' && i.id !== itemId && !i.servedAt);
@@ -1967,7 +1974,7 @@ async function recallOrder(actor, storeId, orderId) {
   await prisma.orderItem.updateMany({ where: { orderId, status: 'ACTIVE', menuItem: { isPackaged: false } }, data: { readyAt: null } });
   const updated = await updateOrderStatus(actor, storeId, orderId, 'PROCESSING', true, { silent: true, auditType: 'ORDER_RECALLED' });
 
-  broadcastToStore(storeId, 'ORDER_RECALLED', { orderId, tableNumber: order.table?.tableNumber ?? null });
+  broadcastToStore(storeId, 'ORDER_RECALLED', { orderId, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null });
   sendNotification({
     storeId,
     type: 'ORDER_RECALLED',
@@ -2001,7 +2008,7 @@ async function announceOrderDelay(actor, storeId, orderId, minutes) {
     }
   });
   const updated = await getOrderById(storeId, orderId);
-  const event = { orderId, tableNumber: order.table?.tableNumber ?? null, minutes: mins, totalDelay: updated.delayMinutes };
+  const event = { orderId, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null, minutes: mins, totalDelay: updated.delayMinutes };
   await logOrderEvent({
     storeId,
     orderId,
@@ -2057,7 +2064,7 @@ async function getKdsOrders(actor, storeId) {
       origin: true,
       staff: { select: { name: true } },
       table: {
-        select: { tableNumber: true }
+        select: { tableNumber: true, area: true }
       },
       // Counter orders: the number called at pickup, and who to call
       pickupNumber: true,
@@ -2428,7 +2435,16 @@ async function getOrderById(storeId, orderId) {
     include: {
       table: true,
       promoCode: { select: { code: true } },
-      tableSession: { select: { promoCodeId: true } },
+      tableSession: {
+        select: {
+          promoCodeId: true,
+          // An order settled through its table bill has no payments of its own: these say how the bill was paid
+          payments: {
+            where: { status: 'PAID' },
+            select: { channel: true, duesAccount: { select: { name: true } } }
+          }
+        }
+      },
       cancelledBy: { select: { name: true } },
       refunds: {
         where: { status: { in: ['PENDING', 'PROCESSED'] } },
@@ -2457,7 +2473,17 @@ async function getOrderById(storeId, orderId) {
   if (!order || order.storeId !== storeId) {
     throw createHttpError(404, "Order not found");
   }
-  const [withInvoice] = await attachInvoices(prisma, storeId, [order]);
+  const tableBillPayments = order.tableSession?.payments || [];
+  const orderOut = {
+    ...order,
+    tableSession: order.tableSession ? { promoCodeId: order.tableSession.promoCodeId } : null,
+    // Paid through the table bill: which channels paid it, so the receipt can name the mode for this order's share
+    tableBillPayment: order.payments.length === 0 && tableBillPayments.length > 0 ? {
+      channels: [...new Set(tableBillPayments.map(p => p.channel))],
+      duesAccounts: [...new Set(tableBillPayments.map(p => p.duesAccount?.name).filter(Boolean))]
+    } : null
+  };
+  const [withInvoice] = await attachInvoices(prisma, storeId, [orderOut]);
   // Printed on the bill as a small "rate your order" QR, until the order has been rated
   const reviewUrl = order.reviewId || order.status === 'CANCELLED' ? null : await require("../reviews/review-service").billReviewUrl(storeId, 'o', order.id);
   return { ...serializeOrder(withInvoice), reviewUrl };
@@ -2538,11 +2564,27 @@ async function getTableSessionBill(storeId, tableSessionId, { includePin = false
     }
   }
 
-  const invoice = await prisma.invoice.findFirst({
-    where: { storeId, tableSessionId, status: 'ISSUED', kind: { in: ['STANDARD', 'CORPORATE'] } },
-    orderBy: { issuedAt: 'desc' },
-    select: { id: true, number: true, kind: true, snapshot: true, billTo: true }
-  });
+  const [invoice, payments] = await Promise.all([
+    prisma.invoice.findFirst({
+      where: { storeId, tableSessionId, status: 'ISSUED', kind: { in: ['STANDARD', 'CORPORATE'] } },
+      orderBy: { issuedAt: 'desc' },
+      select: { id: true, number: true, kind: true, snapshot: true, billTo: true }
+    }),
+    // How the bill was paid: the table bill's own payments plus any paid on its orders (e.g. prepaid by QR)
+    prisma.payment.findMany({
+      where: {
+        storeId,
+        status: 'PAID',
+        OR: [{ tableSessionId }, ...(validOrders.length ? [{ orderId: { in: validOrders.map(o => o.id) } }] : [])]
+      },
+      orderBy: { paidAt: 'asc' },
+      select: {
+        id: true, orderId: true, tableSessionId: true, channel: true, status: true, amount: true,
+        cashTendered: true, changeDue: true, paidAt: true,
+        duesAccount: { select: { id: true, name: true } }
+      }
+    })
+  ]);
 
   return {
     invoice: invoice ? receiptInvoice(invoice) : null,
@@ -2554,7 +2596,9 @@ async function getTableSessionBill(storeId, tableSessionId, { includePin = false
       paymentMethod: session.paymentMethod,
       cashAmount: session.cashAmount || 0,
       onlineAmount: session.onlineAmount || 0,
+      duesAmount: session.duesAmount || 0,
       tableNumber: session.table.tableNumber,
+      tableArea: session.table.area ?? null,
       createdAt: session.createdAt
     },
     store: {
@@ -2577,6 +2621,7 @@ async function getTableSessionBill(storeId, tableSessionId, { includePin = false
       createdAt: o.createdAt
     })),
     aggregatedItems: Array.from(itemsMap.values()),
+    payments,
     // Printed on the bill as a small "rate your order" QR
     reviewUrl: await require("../reviews/review-service").billReviewUrl(session.storeId, 't', session.id),
     // A code on the whole table bill, or codes guests used on their own orders
@@ -2617,6 +2662,7 @@ async function getTableSessionStatus(storeId, tableNumber, clientToken = null) {
   if (!activeSession) {
     return {
       tableNumber: table.tableNumber,
+      tableArea: table.area ?? null,
       tableId: table.id,
       hasActiveSession: false,
       tableSessionId: null,
@@ -2630,6 +2676,7 @@ async function getTableSessionStatus(storeId, tableNumber, clientToken = null) {
 
   return {
     tableNumber: table.tableNumber,
+    tableArea: table.area ?? null,
     tableId: table.id,
     hasActiveSession: true,
     // The session id unlocks the bill, so only guests already in the session get it
@@ -2670,6 +2717,7 @@ async function joinTableSession(storeId, tableNumber, pin) {
   return {
     success: true,
     tableNumber: table.tableNumber,
+    tableArea: table.area ?? null,
     tableSessionId: activeSession.id,
     sessionToken,
     sessionPin: activeSession.pin
@@ -2700,6 +2748,7 @@ async function getActiveTableSession(actor, storeId, tableId) {
     pin: session.pin,
     tableId: session.tableId,
     tableNumber: session.table.tableNumber,
+    tableArea: session.table.area ?? null,
     createdAt: session.createdAt,
     orders: session.orders.map(serializeOrder),
     totalAmount: session.orders.reduce((s, o) => s + o.totalAmount, 0)

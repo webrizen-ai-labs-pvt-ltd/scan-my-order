@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Skeleton } from '@smo/ui';
-import { Money01Icon, Search01Icon, Tick02Icon, Edit02Icon, LockKeyIcon, PlusSignIcon, GiftIcon } from 'hugeicons-react';
+import { Money01Icon, Search01Icon, Tick02Icon, Edit02Icon, LockKeyIcon, PlusSignIcon, GiftIcon, ArrowDataTransferHorizontalIcon, CheckmarkCircle02Icon } from 'hugeicons-react';
 import api from '../../lib/api';
 import { usePos } from './pos-layout';
 import { useAuthStore } from '../../store/authStore';
@@ -13,6 +13,8 @@ import { RefundDialog } from '../../components/pos/refund-dialog';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { orderPlaceLabel, orderGuestLabel } from '../../lib/order-place';
 import { CallCustomer } from '../../components/call-customer';
+import { MoveBillDialog, FreeTableDialog } from '../../components/tables/table-bill-actions';
+import { tableLabel } from '../../lib/tables';
 
 const STATUS_DISPLAY = {
   PENDING_VERIFICATION: { label: 'Awaiting approval', tone: 'bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400 dark:border-yellow-800' },
@@ -41,6 +43,10 @@ export const PosActiveOrdersPage = () => {
   const [busyId, setBusyId] = useState(null);
   const [cancelling, setCancelling] = useState(null);
   const [comping, setComping] = useState(null); // order getting complimentary food
+  const [moving, setMoving] = useState(null); // table whose bill is being moved
+  const [freeing, setFreeing] = useState(null); // table being freed
+  // Live table info (area, unpaid money) for a table on a card
+  const liveTable = (table, dueTotal) => ({ ...table, ...(data.tables.find(t => t.id === table.id) || {}), unpaidTotal: dueTotal });
   const canServe = user?.role !== 'KITCHEN_STAFF';
   /** Hand one ready line to the guest while the rest of the order is still cooking */
   const serveItem = async (order, item) => {
@@ -90,6 +96,7 @@ export const PosActiveOrdersPage = () => {
     const term = search.trim().toLowerCase();
     const list = (orders || []).filter(o => !term
       || String(o.table?.tableNumber ?? '').includes(term)
+      || (o.table?.area && tableLabel(o.table).toLowerCase().includes(term))
       || String(o.pickupNumber ?? '') === term.replace('#', '')
       || String(o.customerPhone ?? '').includes(term)
       || String(o.tableSession?.pin ?? '').includes(term)
@@ -125,7 +132,7 @@ export const PosActiveOrdersPage = () => {
   const addItemsToTable = (table) => {
     if (cartLineCount > 0 && cartTableId && cartTableId !== table.id) {
       const from = data.tables.find(t => t.id === cartTableId);
-      toast(`Cart moved${from ? ` from Table ${from.tableNumber}` : ''} to Table ${table.tableNumber}`, 'info');
+      toast(`Cart moved${from ? ` from ${tableLabel(from)}` : ''} to ${tableLabel(table)}`, 'info');
     }
     setCartTable(table.id);
     navigate('/dashboard/pos');
@@ -165,7 +172,7 @@ export const PosActiveOrdersPage = () => {
             {refundsDue.map(o => (
               <div key={o.id} className="flex items-center justify-between gap-2 text-xs text-rose-900 dark:text-rose-200">
                 <span className="min-w-0 truncate">
-                  <strong>{o.table ? `Table ${o.table.tableNumber}` : 'Takeaway'}</strong> · #{o.id.slice(-6).toUpperCase()} ·{' '}
+                  <strong>{o.table ? tableLabel(o.table) : 'Takeaway'}</strong> · #{o.id.slice(-6).toUpperCase()} ·{' '}
                   {o.items.map(i => `${i.quantity}× ${i.displayName}`).join(', ')}
                   {o.items[0]?.rejectReason ? ` (${o.items[0].rejectReason})` : ''}
                 </span>
@@ -173,7 +180,7 @@ export const PosActiveOrdersPage = () => {
                   <span className="font-black tabular-nums">₹{o.refundDue}</span>
                   <button
                     type="button"
-                    onClick={() => setRefunding({ id: o.id, label: `${o.table ? `Table ${o.table.tableNumber}` : 'Takeaway'} · #${o.id.slice(-6).toUpperCase()}` })}
+                    onClick={() => setRefunding({ id: o.id, label: `${o.table ? tableLabel(o.table) : 'Takeaway'} · #${o.id.slice(-6).toUpperCase()}` })}
                     className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
                   >
                     Refund
@@ -234,7 +241,7 @@ export const PosActiveOrdersPage = () => {
                 <div className="p-4 border-b border-zinc-100 dark:border-zinc-800 flex justify-between items-start gap-2">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-xl">{group.table ? `Table ${group.table.tableNumber}` : orderPlaceLabel(group.orders[0])}</span>
+                      <span className="font-bold text-xl">{group.table ? tableLabel(group.table) : orderPlaceLabel(group.orders[0])}</span>
                       {!group.table && orderGuestLabel(group.orders[0]) && !group.orders[0].customerPhone && (
                         <span className="text-xs text-zinc-500">{orderGuestLabel(group.orders[0])}</span>
                       )}
@@ -334,9 +341,19 @@ export const PosActiveOrdersPage = () => {
                 </div>
 
                 <div className="p-4 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 rounded-b-xl flex flex-col gap-2">
+                  {group.table && user?.role !== 'KITCHEN_STAFF' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="outline" className="h-9 text-xs font-semibold" title="Guests changed tables: shift this bill without cancelling anything" onClick={() => setMoving(liveTable(group.table, dueTotal))}>
+                        <ArrowDataTransferHorizontalIcon size={15} className="mr-1.5" /> Move bill
+                      </Button>
+                      <Button variant="outline" className={`h-9 text-xs font-semibold ${dueTotal === 0 ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400' : ''}`} title="Guests left: close the table so the next guests can sit" onClick={() => setFreeing(liveTable(group.table, dueTotal))}>
+                        <CheckmarkCircle02Icon size={15} className="mr-1.5" /> Free table
+                      </Button>
+                    </div>
+                  )}
                   {group.table && (
                     <Button variant="outline" className="w-full h-10 font-semibold" onClick={() => addItemsToTable(group.table)}>
-                      <PlusSignIcon size={16} className="mr-2" /> Add items to Table {group.table.tableNumber}
+                      <PlusSignIcon size={16} className="mr-2" /> Add items to {tableLabel(group.table)}
                     </Button>
                   )}
                   {pendingApproval.length > 0 ? (
@@ -346,7 +363,7 @@ export const PosActiveOrdersPage = () => {
                       <Money01Icon size={18} className="mr-2" /> Collect ₹{dueTotal}
                     </Button>
                   ) : (
-                    <p className="text-xs text-zinc-500 text-center">Paid — closes automatically once served.</p>
+                    <p className="text-xs text-zinc-500 text-center">All paid. Free the table when the guests leave.</p>
                   )}
                 </div>
               </div>
@@ -376,6 +393,30 @@ export const PosActiveOrdersPage = () => {
         onSent={() => {
           toast('Complimentary order sent to the kitchen', 'success');
           fetchOrders();
+        }}
+      />
+
+      <MoveBillDialog
+        storeId={storeId}
+        fromTable={moving}
+        tables={data.tables}
+        onClose={() => setMoving(null)}
+        onMoved={(r) => {
+          toast(r.mode === 'JOINED' ? `Bills joined on ${tableLabel(r.to)}` : `Bill moved from ${tableLabel(r.from)} to ${tableLabel(r.to)}`, 'success');
+          fetchOrders();
+          data.refreshTables();
+        }}
+      />
+
+      <FreeTableDialog
+        storeId={storeId}
+        table={freeing}
+        role={user?.role}
+        onClose={() => setFreeing(null)}
+        onFreed={(r) => {
+          toast(r.cancelledOrders ? `${tableLabel(freeing)} freed · ${r.cancelledOrders} unpaid cancelled` : `${tableLabel(freeing)} is free`, 'success');
+          fetchOrders();
+          data.refreshTables();
         }}
       />
 

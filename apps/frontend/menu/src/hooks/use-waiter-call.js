@@ -22,6 +22,8 @@ export function useWaiterCall({ storeId, tableNumber, tableId, watching = false 
   const [sending, setSending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState('');
+  // The table's area ("Terrace"), read from the call status so the sheet can say "Terrace 4"
+  const [tableArea, setTableArea] = useState(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -51,6 +53,7 @@ export function useWaiterCall({ storeId, tableNumber, tableId, watching = false 
     try {
       const res = await api.get(`/public/stores/${storeId}/tables/${tableNumber}/calls/status`);
       if (!mounted.current) return;
+      if (res.data?.data?.tableArea !== undefined) setTableArea(res.data.data.tableArea || null);
       remember(res.data?.data?.hasActiveCall ? res.data.data : null);
     } catch {
       // Network blip: keep what we have and try again on the next tick
@@ -100,5 +103,5 @@ export function useWaiterCall({ storeId, tableNumber, tableId, watching = false 
     }
   }, [activeCall?.callId, storeId, remember]);
 
-  return { activeCall, send, cancel, sending, cancelling, error, setError };
+  return { activeCall, tableArea: activeCall?.tableArea ?? tableArea, send, cancel, sending, cancelling, error, setError };
 }

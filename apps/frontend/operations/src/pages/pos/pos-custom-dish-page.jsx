@@ -18,6 +18,7 @@ import api from '../../lib/api';
 import { usePos } from './pos-layout';
 import { usePosCartStore } from '../../store/pos-cart-store';
 import { appendCustomDishToDraft } from '../../store/order-edit-draft-store';
+import { tableLabel } from '../../lib/tables';
 
 const DIETARY = [
   { id: 'VEG', label: 'Veg', dot: 'bg-emerald-500', ring: 'ring-emerald-500/40' },
@@ -200,7 +201,7 @@ export const PosCustomDishPage = () => {
 
   const destination = editOrderId
     ? `Order #${editOrderId.slice(-6).toUpperCase()} (editing)`
-    : cartOrderType === 'TAKEAWAY' ? 'Current takeaway order' : cartTable ? `Current order · Table ${cartTable.tableNumber}` : 'Current order';
+    : cartOrderType === 'TAKEAWAY' ? 'Current takeaway order' : cartTable ? `Current order · ${tableLabel(cartTable)}` : 'Current order';
   const dietaryMeta = DIETARY.find(d => d.id === dietary);
 
   return (

@@ -116,6 +116,7 @@ async function getRefundOptions(actor, storeId, orderId) {
   return {
     orderId,
     tableNumber: order.table?.tableNumber ?? null,
+    tableArea: order.table?.area ?? null,
     refundDue: order.refundDue,
     canRefundViaGateway: GATEWAY_REFUND_ROLES.includes(actor.role),
     gatewayPayments,

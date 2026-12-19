@@ -6,6 +6,7 @@ import { usePos } from './pos-layout';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { useAuthStore } from '../../store/authStore';
 import { useCheckoutBill } from './pos-invoice-pages';
+import { tableLabel } from '../../lib/tables';
 
 const NOTES = ['Owner’s guest', 'Owner’s family', 'Staff meal', 'Regular — pays monthly', 'Company account'];
 const MANAGE_ROLES = ['STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
@@ -87,7 +88,9 @@ export const PosDuesPage = () => {
   const note = isOther ? details.trim() : [preset, details.trim()].filter(Boolean).join(' — ');
   const amount = summary?.dueAmount ?? 0;
   const account = accounts?.find(a => a.id === accountId);
-  const label = isTable ? `Table ${bill?.session?.tableNumber ?? ''} bill` : `Order #${id.slice(-6).toUpperCase()}${bill?.table ? ` · Table ${bill.table.tableNumber}` : ''}`;
+  const label = isTable
+    ? `${tableLabel({ tableNumber: bill?.session?.tableNumber, area: bill?.session?.tableArea }) || 'Table'} bill`
+    : `Order #${id.slice(-6).toUpperCase()}${bill?.table ? ` · ${tableLabel(bill.table)}` : ''}`;
   const ready = account && guestValid && note.length >= 3 && amount > 0 && !summary?.isSettled;
 
   const submit = async (e) => {

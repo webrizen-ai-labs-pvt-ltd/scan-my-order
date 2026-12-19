@@ -8,6 +8,7 @@ const { broadcastToStore } = require("../orders/sse-service");
 const { sendNotification } = require("../notifications/notification-service");
 const { storeHasFeature } = require("../billing/entitlements-service");
 const { SYSTEM_OPEN_ITEM_NAME } = require("../menu/system-items");
+const { tableLabel } = require("../../lib/table-label");
 
 // A guest can rate once their food has been served; the invitation stays open this long
 const REVIEW_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
@@ -53,7 +54,7 @@ async function googleReviewUrlFor(prisma, storeId) {
 /* ---------- Guest side ---------- */
 
 const REVIEW_ORDER_INCLUDE = {
-  table: { select: { tableNumber: true } },
+  table: { select: { tableNumber: true, area: true } },
   items: { where: { status: "ACTIVE" }, include: { menuItem: { select: { id: true, name: true, image: true, dietary: true } } } }
 };
 
@@ -99,7 +100,8 @@ async function getPendingReview(storeId, guest) {
     enabled: true,
     orderIds: orders.map(o => o.id),
     dishes,
-    tableNumber: orders.find(o => o.table)?.table.tableNumber ?? null
+    tableNumber: orders.find(o => o.table)?.table.tableNumber ?? null,
+    tableArea: orders.find(o => o.table)?.table.area ?? null
   };
 }
 
@@ -151,7 +153,7 @@ async function saveReview(prisma, storeId, orders, guest, input = {}) {
 
   // An unhappy guest who may still be at the table: tell the people who can put it right
   if (rating <= LOW_RATING) {
-    const where = review.tableNumber ? `Table ${review.tableNumber}` : review.customerName || "A guest";
+    const where = review.tableNumber ? tableLabel(orders.find(o => o.table)?.table || review.tableNumber) : review.customerName || "A guest";
     sendNotification({
       storeId,
       type: "LOW_RATING",
@@ -231,7 +233,7 @@ async function loadBill(prisma, token) {
 async function getBillReview(token) {
   const prisma = getPrismaClient();
   const { store, orders } = await loadBill(prisma, token);
-  const base = { storeName: store.name, brandName: store.tenant?.name || null, logo: store.tenant?.logo || null, dishes: [], tableNumber: orders.find(o => o.table)?.table.tableNumber ?? null };
+  const base = { storeName: store.name, brandName: store.tenant?.name || null, logo: store.tenant?.logo || null, dishes: [], tableNumber: orders.find(o => o.table)?.table.tableNumber ?? null, tableArea: orders.find(o => o.table)?.table.area ?? null };
   if (!(await storeHasFeature(store.id, "REVIEWS"))) return { ...base, state: "CLOSED" };
 
   const unrated = orders.filter(o => !o.reviewId);
@@ -305,7 +307,7 @@ async function listReviews(actor, storeId, query = {}) {
       take: limit,
       include: {
         items: { include: { menuItem: { select: { name: true } } } },
-        orders: { select: { id: true, type: true } }
+        orders: { select: { id: true, type: true, table: { select: { area: true } } } }
       }
     }),
     prisma.menuItem.findMany({
@@ -337,6 +339,8 @@ async function listReviews(actor, storeId, query = {}) {
       customerName: r.customerName,
       customerPhone: r.customerPhone,
       tableNumber: r.tableNumber,
+      // The table's area today (reviews keep only the number)
+      tableArea: r.tableNumber != null ? r.orders.find(o => o.table)?.table.area ?? null : null,
       orderTotal: r.orderTotal,
       createdAt: r.createdAt,
       orderIds: r.orders.map(o => o.id),

@@ -19,7 +19,8 @@ import { sessionBillToReceipt } from '../../lib/session-receipt';
 import { printStationTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
 import { usePrintStations } from '../../lib/use-print-stations';
 import { handOverPackagedOrder } from '../../lib/packaged';
-import { groupTablesByArea } from '../../lib/tables';
+import { groupTablesByArea, tableLabel } from '../../lib/tables';
+import { PromoPicker } from '../../components/payments/promo-picker';
 
 /*
  * Classic billing: everything on one screen, the way counter staff are used to working.
@@ -91,7 +92,6 @@ export const PosClassicPage = () => {
   const [held, setHeld] = useState(() => readHeld(storeId));
   const [heldOpen, setHeldOpen] = useState(false);
   const [promoOpen, setPromoOpen] = useState(false);
-  const [promoInput, setPromoInput] = useState('');
   const [printDoc, setPrintDoc] = useState(null);
   const searchRef = useRef(null);
   const printRef = useRef(null);
@@ -186,7 +186,7 @@ export const PosClassicPage = () => {
     return {
       id: sent[0].id,
       status: sent[0].status,
-      table: selectedTable ? { tableNumber: selectedTable.tableNumber } : null,
+      table: selectedTable ? { tableNumber: selectedTable.tableNumber, area: selectedTable.area } : null,
       items: sent.flatMap(o => o.items || []),
     };
   }, [running, user, selectedTable]);
@@ -200,15 +200,16 @@ export const PosClassicPage = () => {
   }), [lines, promo, store?.taxRules]);
   const payable = runningTotal + (lines.length > 0 ? totals.totalAmount : 0);
 
-  const applyPromo = () => {
-    const code = promoInput.trim().toUpperCase();
-    const found = data.promos.find(p => p.code === code && p.isActive && (!p.validUntil || new Date(p.validUntil) > new Date()));
-    if (!found) { toast('Invalid or inactive promo code', 'error'); return; }
-    if (totals.subTotal < (found.minOrderValue || 0)) { toast(`Minimum order for this code is ₹${found.minOrderValue}`, 'error'); return; }
+  /** @returns {boolean} applied */
+  const applyPromo = (input) => {
+    const code = String(input || '').trim().toUpperCase();
+    const found = data.promos.find(p => p.code.toUpperCase() === code && p.isActive && (!p.validUntil || new Date(p.validUntil) > new Date()));
+    if (!found) { toast('Invalid or inactive promo code', 'error'); return false; }
+    if (totals.subTotal < (found.minOrderValue || 0)) { toast(`Minimum order for this code is ₹${found.minOrderValue}`, 'error'); return false; }
     cart.setPromo(found);
-    setPromoInput('');
     setPromoOpen(false);
     toast(`Promo ${found.code} applied`, 'success');
+    return true;
   };
 
   /* ---------- placing orders and settling bills ---------- */
@@ -266,7 +267,7 @@ export const PosClassicPage = () => {
     try {
       const { order } = await placeOrder('POSTPAID');
       if (print) printOrderTicket(order);
-      toast(selectedTable ? `KOT sent · Table ${selectedTable.tableNumber}` : 'KOT sent', 'success');
+      toast(selectedTable ? `KOT sent · ${tableLabel(selectedTable)}` : 'KOT sent', 'success');
       finishOrder();
     } catch (err) {
       toast(apiErrorMessage(err, 'Could not send the KOT'), 'error');
@@ -351,7 +352,7 @@ export const PosClassicPage = () => {
     const entry = {
       id: `h_${Date.now()}`,
       savedAt: Date.now(),
-      label: selectedTable ? `Table ${selectedTable.tableNumber}` : (customerName.trim() || `Takeaway ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`),
+      label: selectedTable ? tableLabel(selectedTable) : (customerName.trim() || `Takeaway ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`),
       total: totals.totalAmount,
       snapshot: cart.snapshot(),
     };
@@ -526,8 +527,7 @@ export const PosClassicPage = () => {
             >
               <span className="flex items-center gap-2 font-semibold text-zinc-900 dark:text-zinc-100">
                 <Table01Icon size={16} className={selectedTable ? 'text-zinc-400' : 'text-amber-600 dark:text-amber-400'} />
-                {selectedTable ? `Table ${selectedTable.tableNumber}` : 'Choose a table'}
-                {selectedTable?.area && <span className="text-xs font-normal text-zinc-500">· {selectedTable.area}</span>}
+                {selectedTable ? tableLabel(selectedTable) : 'Choose a table'}
               </span>
               <span className="flex items-center gap-2 text-xs text-zinc-500">
                 {running && <span className="font-semibold text-zinc-700 dark:text-zinc-300">Running {rupees(runningTotal)}</span>}
@@ -640,13 +640,18 @@ export const PosClassicPage = () => {
                 <span className="block text-sm font-semibold text-zinc-900 dark:text-zinc-100">Total to pay</span>
                 {promo ? (
                   <button type="button" onClick={() => cart.setPromo(null)} className="text-[11px] text-emerald-700 dark:text-emerald-400 underline">Remove {promo.code}</button>
-                ) : promoOpen ? (
-                  <span className="mt-0.5 flex items-center gap-1">
-                    <input autoFocus value={promoInput} onChange={e => setPromoInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && applyPromo()} placeholder="Code" className="h-7 w-24 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-xs uppercase outline-none focus:border-amber-500" aria-label="Promo code" />
-                    <button type="button" onClick={applyPromo} className="h-7 rounded-md bg-zinc-900 dark:bg-zinc-100 px-2 text-[11px] font-semibold text-white dark:text-zinc-900">Apply</button>
-                  </span>
                 ) : (
-                  <button type="button" onClick={() => setPromoOpen(true)} disabled={lines.length === 0} className="text-[11px] underline underline-offset-2 disabled:opacity-40 disabled:no-underline">Add discount code</button>
+                  <span className="relative block">
+                    <button type="button" onClick={() => setPromoOpen(v => !v)} disabled={lines.length === 0} aria-expanded={promoOpen} className="text-[11px] underline underline-offset-2 disabled:opacity-40 disabled:no-underline">
+                      {promoOpen ? 'Close offers' : 'Add discount code'}
+                    </button>
+                    {promoOpen && (
+                      // Opens upward: the total sits at the bottom of the cart
+                      <span className="absolute bottom-full left-0 z-30 mb-2 block w-72 rounded-xl border border-zinc-200 bg-white p-2 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
+                        <PromoPicker compact promos={data.promos} subTotal={totals.subTotal} disabled={lines.length === 0} onApply={applyPromo} defaultOpen />
+                      </span>
+                    )}
+                  </span>
                 )}
               </div>
               <span className="text-3xl font-bold tabular-nums tracking-tight text-zinc-900 dark:text-zinc-50">{rupees(payable)}</span>

@@ -4,6 +4,7 @@ import { Skeleton, AnimatedThemeToggler } from '@smo/ui';
 import api from '../lib/api';
 import { getSessionId } from '../lib/session';
 import { ReviewForm, ReviewThanks } from '../components/review-form';
+import { tableLabel } from '../lib/table-label';
 
 const Message = ({ title, children }) => (
   <div className="flex flex-col items-center text-center gap-2 py-6">
@@ -64,7 +65,7 @@ export const RateBillPage = () => {
           <Message title="Rating is closed">This bill can no longer be rated. Thank you for visiting {place}.</Message>
         ) : (
           <ReviewForm
-            subheading={bill.tableNumber ? `Table ${bill.tableNumber} at ${place}` : place}
+            subheading={bill.tableNumber ? `${tableLabel(bill.tableNumber, bill.tableArea)} at ${place}` : place}
             dishes={bill.dishes}
             send={async (payload) => (await api.post(`/public/reviews/bill/${encodeURIComponent(token)}`, { sessionId: getSessionId(), ...payload })).data.data}
             onDone={(result, rating) => setDone({ rating, googleReviewUrl: result?.googleReviewUrl || null })}

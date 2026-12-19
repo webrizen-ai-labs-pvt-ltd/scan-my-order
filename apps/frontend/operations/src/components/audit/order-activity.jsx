@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Loading03Icon } from 'hugeicons-react';
 import api from '../../lib/api';
+import { tableLabel } from '../../lib/tables';
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -34,7 +35,7 @@ function describe(e) {
   const d = e.data || {};
   switch (e.type) {
     case 'ORDER_CREATED':
-      return `${(d.items || []).map(i => `${i.quantity}× ${i.name}`).join(', ')}${d.table != null ? ` · Table ${d.table}` : ''} · ${money(e.amountAfter)}`;
+      return `${(d.items || []).map(i => `${i.quantity}× ${i.name}`).join(', ')}${d.table != null ? ` · ${tableLabel({ tableNumber: d.table, area: d.tableArea })}` : ''} · ${money(e.amountAfter)}`;
     case 'STATUS_CHANGED':
     case 'ORDER_RECALLED':
       return `${STATUS_WORDS[d.from] || d.from} → ${STATUS_WORDS[d.to] || d.to}`;

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@smo/ui';
-import { CheckmarkCircle02Icon, Loading03Icon } from 'hugeicons-react';
+import { CheckmarkCircle02Icon } from 'hugeicons-react';
 import api from '../../lib/api';
 import { apiErrorMessage } from '../pos/pos-toasts';
 import { promoStateOf } from '../../lib/promo';
+import { useStorePromos } from '../../hooks/use-store-promos';
+import { PromoPicker } from './promo-picker';
 
 /**
  * Promo code on a bill: shows the code, or lets staff add one when the bill has none.
@@ -14,15 +16,12 @@ import { promoStateOf } from '../../lib/promo';
  * @param {string|null} [props.locked]    why the code can't be changed here, if it can't
  * @param {string[]} [props.otherCodes]   codes guests used on their own orders (table bills)
  * @param {boolean} props.paymentStarted
+ * @param {object[]} [props.promos]       the store's codes, to list as offers (else loaded with storeId)
+ * @param {string} [props.storeId]        loads the store's codes when `promos` isn't given
+ * @param {number} [props.subTotal]       bill subtotal, for which offers fit
  */
-export const PromoChoice = ({ applied, locked, otherCodes = [], paymentStarted, discount, busy, error, onApply, onRemove }) => {
-  const [code, setCode] = useState('');
-  const submit = async (e) => {
-    e.preventDefault();
-    const clean = code.trim().toUpperCase();
-    if (!clean) return;
-    if (await onApply(clean)) setCode('');
-  };
+export const PromoChoice = ({ applied, locked, otherCodes = [], paymentStarted, discount, busy, error, onApply, onRemove, promos, storeId, subTotal = 0 }) => {
+  const storePromos = useStorePromos(storeId, promos);
 
   const canEdit = !paymentStarted && !locked;
 
@@ -46,20 +45,7 @@ export const PromoChoice = ({ applied, locked, otherCodes = [], paymentStarted, 
           Already used on this table: <span className="font-semibold">{otherCodes.join(', ')}</span>
         </div>
       ) : canEdit ? (
-        <form onSubmit={submit} className="flex gap-2">
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Enter code"
-            aria-label="Promo code"
-            autoComplete="off"
-            autoCapitalize="characters"
-            className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-transparent px-3 text-sm uppercase tracking-wide outline-none focus:border-amber-400"
-          />
-          <Button type="submit" size="sm" disabled={busy || !code.trim()} className="bg-amber-400 text-amber-950 hover:bg-amber-500">
-            {busy ? <Loading03Icon size={14} className="animate-spin" /> : 'Apply'}
-          </Button>
-        </form>
+        <PromoPicker promos={storePromos} subTotal={subTotal} busy={busy} onApply={onApply} defaultOpen />
       ) : (
         <div className="text-sm text-zinc-500">No promo code on this bill.</div>
       )}
@@ -113,6 +99,8 @@ export const BillPromo = ({ storeId, orderId, tableSessionId, paymentStarted, on
   return (
     <PromoChoice
       {...promoStateOf(bill, isTable)}
+      storeId={storeId}
+      subTotal={bill.subTotal || 0}
       paymentStarted={paymentStarted}
       busy={busy}
       error={error}

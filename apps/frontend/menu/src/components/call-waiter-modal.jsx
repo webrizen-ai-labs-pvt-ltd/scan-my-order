@@ -5,6 +5,7 @@ import {
   CleaningBucketIcon, CustomerService01Icon,
 } from 'hugeicons-react';
 import waiterImg from '@smo/shared/assets/images/waiter-sm.png';
+import { tableLabel } from '../lib/table-label';
 
 const CALL_TYPES = [
   { id: 'WATER', label: 'Water', desc: 'Refill or a fresh bottle', icon: DropletIcon },
@@ -61,11 +62,12 @@ const Steps = ({ call }) => {
 /**
  * Bottom sheet for calling a waiter to the table. State comes from useWaiterCall.
  *
- * @param {{ open: boolean, onClose: Function, tableNumber: string|number, accentColor?: string,
+ * @param {{ open: boolean, onClose: Function, tableNumber: string|number, tableArea?: string|null, accentColor?: string,
  *           call: ReturnType<typeof import('../hooks/use-waiter-call').useWaiterCall> }} props
  */
-export const CallWaiterModal = ({ open, onClose, tableNumber, accentColor = '#059669', call }) => {
+export const CallWaiterModal = ({ open, onClose, tableNumber, tableArea = null, accentColor = '#059669', call }) => {
   const { activeCall, send, cancel, sending, cancelling, error, setError } = call;
+  const tableName = tableLabel(tableNumber, tableArea || call.tableArea);
   const [type, setType] = useState('WATER');
   const [note, setNote] = useState('');
   const elapsed = useElapsed(activeCall?.createdAt);
@@ -85,7 +87,7 @@ export const CallWaiterModal = ({ open, onClose, tableNumber, accentColor = '#05
         {/* Header with the waiter peeking in */}
         <SheetHeader className="relative px-5 pt-5 pb-4 text-left border-b border-zinc-100 dark:border-zinc-900">
           <img src={waiterImg} alt="" aria-hidden="true" className="absolute right-12 -top-14 w-28 select-none pointer-events-none" draggable="false" />
-          <span className="text-xs font-medium text-zinc-500">Table {tableNumber}</span>
+          <span className="text-xs font-medium text-zinc-500">{tableName}</span>
           <SheetTitle className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">
             {activeCall ? (acknowledged ? 'On the way!' : 'Calling a waiter…') : 'How can we help?'}
           </SheetTitle>
@@ -112,7 +114,7 @@ export const CallWaiterModal = ({ open, onClose, tableNumber, accentColor = '#05
 
               <p className={`text-sm ${escalated ? 'text-amber-700 dark:text-amber-400' : 'text-zinc-500'}`}>
                 {acknowledged
-                  ? `${activeCall.assignedWaiterName || 'Your waiter'} has seen your request and is heading to table ${tableNumber}.`
+                  ? `${activeCall.assignedWaiterName || 'Your waiter'} has seen your request and is heading to ${tableName}.`
                   : escalated
                     ? 'Everyone is busy right now, so the floor manager has been alerted too. You\'re first in line.'
                     : 'If nobody responds within a minute, the next free waiter is called automatically.'}

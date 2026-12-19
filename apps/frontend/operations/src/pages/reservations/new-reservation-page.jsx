@@ -7,6 +7,7 @@ import {
 } from 'hugeicons-react';
 import api from '../../lib/api';
 import { localDateStr, formatDay, formatTime, useReservationStore } from './reservation-utils';
+import { tableLabel } from '../../lib/tables';
 
 const DURATIONS = [
   { value: 45, label: '45 min' },
@@ -219,7 +220,7 @@ export const NewReservationPage = () => {
               {selectedUnavailable && (
                 <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
                   <InformationCircleIcon size={16} className="shrink-0 mt-0.5" />
-                  Table {selected.tableNumber} isn't free for this booking. Pick another table or change the time.
+                  {tableLabel(selected)} isn't free for this booking. Pick another table or change the time.
                 </div>
               )}
               {!tables ? (
@@ -246,7 +247,7 @@ export const NewReservationPage = () => {
                             : 'border-dashed border-zinc-200 dark:border-zinc-800 opacity-60 cursor-not-allowed'}`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold">Table {t.tableNumber}</span>
+                          <span className="text-sm font-semibold truncate">{tableLabel(t)}</span>
                           <span className={`text-xs flex items-center gap-0.5 ${on ? 'opacity-80' : 'text-zinc-500'}`}><UserGroupIcon size={12} /> {t.capacity}</span>
                         </div>
                         <div className={`mt-1 text-[11px] truncate ${on ? 'opacity-80' : t.isAvailable ? 'text-emerald-700 dark:text-emerald-400' : 'text-zinc-500'}`}>
@@ -277,7 +278,7 @@ export const NewReservationPage = () => {
               </div>
               <div>
                 <dt className="text-xs text-zinc-500 flex items-center gap-1"><UserGroupIcon size={12} /> Table</dt>
-                <dd className="font-medium text-zinc-900 dark:text-zinc-100">{selected?.isAvailable ? `Table ${selected.tableNumber} · ${partySize} guest${partySize === 1 ? '' : 's'}` : 'Not chosen'}</dd>
+                <dd className="font-medium text-zinc-900 dark:text-zinc-100">{selected?.isAvailable ? `${tableLabel(selected)} · ${partySize} guest${partySize === 1 ? '' : 's'}` : 'Not chosen'}</dd>
               </div>
             </dl>
             <div className="flex gap-2 shrink-0">

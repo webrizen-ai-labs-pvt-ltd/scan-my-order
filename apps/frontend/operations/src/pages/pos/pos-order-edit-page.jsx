@@ -24,6 +24,7 @@ import { MenuCatalog } from '../../components/pos/menu-catalog';
 import { ModifierDialog } from '../../components/pos/modifier-dialog';
 import { PosIngredientCustomizerModal } from '../../components/pos-ingredient-customizer-modal';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
+import { tableLabel } from '../../lib/tables';
 
 const EDITABLE_STATUSES = ['PENDING_PAYMENT', 'PENDING_VERIFICATION', 'PROCESSING', 'READY', 'SERVED'];
 const MANAGER_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER'];
@@ -183,7 +184,7 @@ export const PosOrderEditPage = () => {
             <div className="min-w-0">
               <div className="text-sm font-black truncate">Editing Order #{orderId.slice(-6).toUpperCase()}</div>
               <div className="text-[11px] text-zinc-500 truncate">
-                {order.table ? `Table ${order.table.tableNumber}` : 'Takeaway'} · {order.status.replace('_', ' ').toLowerCase()}
+                {order.table ? tableLabel(order.table) : 'Takeaway'} · {order.status.replace('_', ' ').toLowerCase()}
               </div>
             </div>
           </div>

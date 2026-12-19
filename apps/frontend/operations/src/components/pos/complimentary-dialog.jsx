@@ -4,6 +4,7 @@ import { Cancel01Icon, GiftIcon, Loading03Icon, MinusSignIcon, PlusSignIcon, Sea
 import api from '../../lib/api';
 import { printStationTicket, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
 import { usePrintStations } from '../../lib/use-print-stations';
+import { tableLabel } from '../../lib/tables';
 
 const PRESET_REASONS = [
   'Out of stock',
@@ -144,7 +145,7 @@ export const ComplimentaryDialog = ({ storeId, storeName, order, menu, onClose, 
     }
   };
 
-  const label = `Order #${order.id.slice(-6).toUpperCase()}${order.table ? ` · Table ${order.table.tableNumber}` : ''}`;
+  const label = `Order #${order.id.slice(-6).toUpperCase()}${order.table ? ` · ${tableLabel(order.table)}` : ''}`;
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="complimentary-title">

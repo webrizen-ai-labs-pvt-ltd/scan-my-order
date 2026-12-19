@@ -116,7 +116,7 @@ router.get("/resolve/:brandSlug/:storeSlug", asyncHandler(async (req, res) => {
       },
       tables: {
         where: { isActive: true },
-        select: { tableNumber: true }
+        select: { tableNumber: true, area: true }
       },
       venue: { select: { name: true, slug: true, isActive: true } }
     }
@@ -430,14 +430,37 @@ router.post("/stores/:storeId/reviews", orderLimiter, asyncHandler(async (req, r
   res.status(201).json(createApiResponse(await submitReview(req.params.storeId, guest, req.body)));
 }));
 
+// Guessing codes one by one is the risk here, so keep tries per device low
+const promoCheckLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 15,
+  keyFn: (req) => `${req.ip}:${req.params.storeId}:promo`,
+  message: "Too many promo code tries. Please wait a minute."
+});
+const promoListLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  keyFn: (req) => `${req.ip}:${req.params.storeId}:promos`,
+  message: "Too many requests. Please wait a minute."
+});
+
+// GET /api/public/stores/:storeId/promos
+// Offers shown in the guest cart: only codes the manager marked "Show to guests" that are on and
+// not expired. Secret codes still work when typed. Empty when the plan has no promo codes.
+router.get("/stores/:storeId/promos", promoListLimiter, asyncHandler(async (req, res) => {
+  const { getGuestPromoCodes } = require("../stores/promo-service");
+  res.set("Cache-Control", "public, max-age=30");
+  res.json(createApiResponse(await getGuestPromoCodes(req.params.storeId)));
+}));
+
 // POST /api/public/stores/:storeId/validate-promo
-router.post("/stores/:storeId/validate-promo", asyncHandler(async (req, res) => {
+router.post("/stores/:storeId/validate-promo", promoCheckLimiter, asyncHandler(async (req, res) => {
   const prisma = getPrismaClient();
-  const { code, subTotal } = req.body;
-  if (!code) return res.status(400).json(createApiResponse(null, "Promo code is required"));
+  const { code, subTotal } = req.body || {};
+  if (!code || typeof code !== "string") return res.status(400).json(createApiResponse(null, "Promo code is required"));
   
   const promo = await prisma.promoCode.findUnique({
-     where: { storeId_code: { storeId: req.params.storeId, code: code.toUpperCase() } }
+     where: { storeId_code: { storeId: req.params.storeId, code: code.trim().toUpperCase() } }
   });
   
   if (!promo || !promo.isActive || (promo.validUntil && promo.validUntil < new Date())) {
@@ -452,7 +475,8 @@ router.post("/stores/:storeId/validate-promo", asyncHandler(async (req, res) => 
     code: promo.code,
     discountType: promo.discountType,
     discountValue: promo.discountValue,
-    maxDiscount: promo.maxDiscount
+    maxDiscount: promo.maxDiscount,
+    minOrderValue: promo.minOrderValue
   }));
 }));
 
@@ -484,6 +508,8 @@ router.get("/stores/:storeId/sessions/:sessionId/bill", asyncHandler(async (req,
   }
   const { getTableSessionBill } = require("../orders/order-service");
   const result = await getTableSessionBill(req.params.storeId, req.params.sessionId, { includePin: true });
+  // Guests see how the bill was paid, not whose dues account or the cash handed over
+  result.payments = (result.payments || []).map(p => ({ channel: p.channel, amount: p.amount, paidAt: p.paidAt }));
   res.json(createApiResponse(result));
 }));
 

@@ -3,6 +3,7 @@ const { createHttpError } = require("../../middleware/error-handler");
 const { userRoles } = require("../../constants/roles");
 const { cleanPhone, cleanEmail } = require("../../lib/contact");
 const { logOrderEvent } = require("../audit/audit-service");
+const { tableLabel } = require("../../lib/table-label");
 
 // Cashiers see dues (and put bills on dues from the POS); managers also take payments and manage accounts
 const VIEW_ROLES = [userRoles.superAdmin, userRoles.tenantAdmin, userRoles.storeManager, userRoles.cashier];
@@ -115,8 +116,8 @@ async function loadDuesBills(prisma, scope, extraWhere = {}) {
       duesAccount: { select: { id: true, name: true, isOwner: true } },
       store: { select: { id: true, name: true } },
       collectedBy: { select: { id: true, name: true } },
-      order: { select: { id: true, table: { select: { tableNumber: true } } } },
-      tableSession: { select: { id: true, table: { select: { tableNumber: true } } } }
+      order: { select: { id: true, table: { select: { tableNumber: true, area: true } } } },
+      tableSession: { select: { id: true, table: { select: { tableNumber: true, area: true } } } }
     }
   });
 }
@@ -184,8 +185,8 @@ async function updateAccount(actor, accountId, input = {}) {
 }
 
 function billLabel(b) {
-  if (b.tableSessionId) return `Table ${b.tableSession?.table?.tableNumber ?? "?"} bill`;
-  return `Order #${shortRef(b.orderId)}${b.order?.table ? ` · Table ${b.order.table.tableNumber}` : ""}`;
+  if (b.tableSessionId) return `${tableLabel(b.tableSession?.table) || "Table ?"} bill`;
+  return `Order #${shortRef(b.orderId)}${b.order?.table ? ` · ${tableLabel(b.order.table)}` : ""}`;
 }
 
 function serializeBill(b, invoiceNumber = null) {

@@ -2,6 +2,7 @@ const { getPrismaClient } = require("../../lib/prisma");
 const { broadcastToStore } = require("../orders/sse-service");
 const { sendNotification } = require("../notifications/notification-service");
 const { callTypeLabel } = require("./call-types");
+const { tableLabel } = require("../../lib/table-label");
 
 /**
  * Waiter call dispatch. Everything lives on the WaiterCall row (assigned waiter, who was already
@@ -40,7 +41,7 @@ async function setWaiterAvailability(storeId, waiterId, status) {
   if (value === 'BUSY') {
     const paged = await prisma.waiterCall.findMany({
       where: { storeId, assignedWaiterId: waiterId, status: 'PENDING', escalateAt: { not: null } },
-      include: { table: { select: { tableNumber: true } } }
+      include: { table: { select: { tableNumber: true, area: true } } }
     });
     for (const call of paged) {
       await escalateCall(call).catch(err => console.error(`[Waiter calls] re-dispatch failed for ${call.id}:`, err.message));
@@ -137,6 +138,8 @@ async function dispatchCall(call, tableNumber, note = '') {
   const prisma = getPrismaClient();
   const best = await findBestWaiter(call.storeId, call.tableId, []);
   const now = new Date();
+  const place = tableLabel(call.table || tableNumber);
+  const tableArea = call.table?.area ?? null;
 
   const data = best
     ? { assignedWaiterId: best.id, assignedAt: now, escalationLevel: 0, attemptedWaiterIds: [best.id], escalateAt: new Date(now.getTime() + ANSWER_WITHIN_MS) }
@@ -156,6 +159,7 @@ async function dispatchCall(call, tableNumber, note = '') {
     callId: call.id,
     tableId: call.tableId,
     tableNumber,
+    tableArea,
     type: call.type,
     note,
     assignedWaiterId: state.assignedWaiterId,
@@ -166,7 +170,7 @@ async function dispatchCall(call, tableNumber, note = '') {
   });
   // Nobody free: the manager is alerted straight away, the same as a call nobody answered
   if (!best && claim.count > 0) {
-    notifyManager({ callId: call.id, storeId: call.storeId, tableId: call.tableId, tableNumber, type: call.type, note });
+    notifyManager({ callId: call.id, storeId: call.storeId, tableId: call.tableId, tableNumber, tableArea, place, type: call.type, note });
   }
 
   return state;
@@ -177,6 +181,8 @@ async function escalateCall(call) {
   const prisma = getPrismaClient();
   const { id: callId, storeId, tableId, type } = call;
   const tableNumber = call.table?.tableNumber;
+  const tableArea = call.table?.area ?? null;
+  const place = tableLabel(call.table);
   const note = call.note || '';
   const attempted = call.attemptedWaiterIds || [];
 
@@ -198,6 +204,7 @@ async function escalateCall(call) {
       callId,
       tableId,
       tableNumber,
+      tableArea,
       type,
       note,
       previousWaiterId: call.assignedWaiterId,
@@ -209,7 +216,7 @@ async function escalateCall(call) {
     sendNotification({
       storeId,
       type: 'WAITER_CALL',
-      title: `Table ${tableNumber} Request`,
+      title: `${place} Request`,
       body: `Customer requested: ${callTypeLabel(type)}${note ? ` (${note})` : ''}`,
       data: { callId, tableId, tableNumber, sound: 'notification.mp3', url: '/waiter' },
       target: { userId: next.id, role: 'WAITER', storeId }
@@ -217,25 +224,26 @@ async function escalateCall(call) {
     return;
   }
 
-  notifyManager({ callId, storeId, tableId, tableNumber, type, note });
+  notifyManager({ callId, storeId, tableId, tableNumber, tableArea, place, type, note });
 }
 
 /** The call is now the manager's: tell the store screens and push the managers */
-function notifyManager({ callId, storeId, tableId, tableNumber, type, note }) {
+function notifyManager({ callId, storeId, tableId, tableNumber, tableArea = null, place = tableLabel(tableNumber), type, note }) {
   broadcastToStore(storeId, "WAITER_CALL_ESCALATED_MANAGER", {
     callId,
     tableId,
     tableNumber,
+    tableArea,
     type,
     note,
     escalationLevel: MANAGER_LEVEL,
-    message: `Urgent: Table ${tableNumber} has called for ${callTypeLabel(type)} with no waiter response. Manager attention required.`
+    message: `Urgent: ${place} has called for ${callTypeLabel(type)} with no waiter response. Manager attention required.`
   });
   sendNotification({
     storeId,
     type: 'WAITER_CALL_ESCALATED_MANAGER',
-    title: `Urgent: Table ${tableNumber} Unanswered`,
-    body: `Table ${tableNumber} has been waiting for ${callTypeLabel(type)} without response. Immediate manager intervention needed.`,
+    title: `Urgent: ${place} Unanswered`,
+    body: `${place} has been waiting for ${callTypeLabel(type)} without response. Immediate manager intervention needed.`,
     data: { callId, tableId, tableNumber, sound: 'notification.mp3', url: '/waiter' },
     target: { role: 'STORE_MANAGER', storeId }
   }).catch(() => {});
@@ -251,7 +259,7 @@ async function sweepDueEscalations() {
   try {
     const due = await getPrismaClient().waiterCall.findMany({
       where: { status: 'PENDING', escalateAt: { lte: new Date() } },
-      include: { table: { select: { tableNumber: true } } },
+      include: { table: { select: { tableNumber: true, area: true } } },
       orderBy: { escalateAt: 'asc' },
       take: 50
     });

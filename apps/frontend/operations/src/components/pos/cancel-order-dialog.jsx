@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@smo/ui';
 import { Cancel01Icon, Alert01Icon, Loading03Icon } from 'hugeicons-react';
 import api from '../../lib/api';
+import { tableLabel } from '../../lib/tables';
 
 const PRESET_REASONS = [
   'Customer changed their mind',
@@ -69,7 +70,7 @@ export const CancelOrderDialog = ({ storeId, order, onClose, onCancelled, asPage
     }
   };
 
-  const label = `Order #${order.id.slice(-6).toUpperCase()}${order.table ? ` · Table ${order.table.tableNumber}` : ''}`;
+  const label = `Order #${order.id.slice(-6).toUpperCase()}${order.table ? ` · ${tableLabel(order.table)}` : ''}`;
 
   return (
     <div className={asPage ? "w-full max-w-md" : "fixed inset-0 z-[60] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"} {...(asPage ? {} : { role: "dialog", "aria-modal": "true" })} aria-labelledby="cancel-order-title">

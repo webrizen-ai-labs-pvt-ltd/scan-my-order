@@ -5,7 +5,7 @@ import { menuUrlFor, menuUrlIsLocalOnly } from '../lib/menu-url';
 import { renderTableQrCard, CARD_WIDTH, CARD_HEIGHT, DEFAULT_QR_LOGO } from '../lib/table-qr-card';
 import { useAuthStore } from '../store/authStore';
 import { ReleaseTablesDialog } from './tables/release-tables-dialog';
-import { tableIsBusy } from '../lib/tables';
+import { tableIsBusy, tableLabel } from '../lib/tables';
 import { QRCodeSVG } from 'qrcode.react';
 import { jsPDF } from 'jspdf';
 import { Card, CardContent, Button, Input, Skeleton } from '@smo/ui';
@@ -243,7 +243,7 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
   ───────────────────────────────────────────────────────────── */
   const handleDelete = async (table) => {
     if (deletingIds.has(table.id)) return;
-    if (!window.confirm(`Delete Table ${table.tableNumber}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete ${tableLabel(table)}? This cannot be undone.`)) return;
 
     const previousTables = tables;
     setDeletingIds(prev => {
@@ -274,7 +274,7 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
   const handleTerminateSession = async (table) => {
     // Managers get the full release dialog: it also handles tables with unpaid orders
     if (isManager) { setReleasing([table.id]); return; }
-    if (!window.confirm(`Are you sure you want to terminate the active session on Table ${table.tableNumber}? This will release the table and reset the PIN.`)) {
+    if (!window.confirm(`Are you sure you want to terminate the active session on ${tableLabel(table)}? This will release the table and reset the PIN.`)) {
       return;
     }
     setTerminatingId(table.id);
@@ -294,8 +294,8 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
   ───────────────────────────────────────────────────────────── */
   const getQRUrl = (tableNumber) => `${menuUrlFor(brandSlug, storeSlug)}?table=${tableNumber}`;
 
-  const getCanvasForTable = (tableNumber) =>
-    renderTableQrCard(document.getElementById(`qr-${tableNumber}`), { tableNumber, storeName, logoSrc: qrLogo.src });
+  const getCanvasForTable = (table) =>
+    renderTableQrCard(document.getElementById(`qr-${table.tableNumber}`), { tableNumber: table.tableNumber, area: table.area, storeName, logoSrc: qrLogo.src });
 
   const downloadAllQRsAsPDF = async () => {
     setIsGeneratingPDF(true);
@@ -317,7 +317,7 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
 
       for (let i = 0; i < tables.length; i++) {
         const table = tables[i];
-        const dataUrl = await getCanvasForTable(table.tableNumber);
+        const dataUrl = await getCanvasForTable(table);
 
         if (dataUrl) {
           pdf.addImage(dataUrl, 'PNG', x, y, qrWidth, qrHeight, undefined, 'FAST');
@@ -348,8 +348,9 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
     }
   };
 
-  const downloadQR = async (tableNumber) => {
-    const pngFile = await getCanvasForTable(tableNumber);
+  const downloadQR = async (table) => {
+    const { tableNumber } = table;
+    const pngFile = await getCanvasForTable(table);
     if (!pngFile) return;
     const downloadLink = document.createElement('a');
     downloadLink.download = `table-${tableNumber}-qr.png`;
@@ -501,10 +502,10 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
           onClose={() => setReleasing(null)}
           onDone={(result) => {
             const cancelled = result.released.reduce((n, r) => n + r.cancelledOrders, 0);
-            const names = result.released.map(r => r.tableNumber).join(', ');
+            const names = result.released.map(r => tableLabel(r)).join(', ');
             setNotice(result.released.length === 0
               ? 'Those tables were already free.'
-              : `Released table ${names}.${cancelled ? ` ${cancelled} unpaid ${cancelled === 1 ? 'order was' : 'orders were'} cancelled.` : ''}`);
+              : `Released ${names}.${cancelled ? ` ${cancelled} unpaid ${cancelled === 1 ? 'order was' : 'orders were'} cancelled.` : ''}`);
             setReleasing(null);
             fetchTables({ silent: true });
           }}
@@ -576,7 +577,7 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
                   <div className="w-full flex justify-between items-start">
                     <div className="text-left">
                       <h4 className="font-bold text-lg text-zinc-900 dark:text-zinc-100 leading-tight">
-                        Table {table.tableNumber}
+                        {tableLabel(table)}
                       </h4>
 
                       {editingTableId === table.id ? (
@@ -669,7 +670,7 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
                       disabled={isOptimistic}
                       className="text-zinc-400 hover:text-red-500 disabled:opacity-30 disabled:pointer-events-none opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1"
                       title="Delete Table"
-                      aria-label={`Delete Table ${table.tableNumber}`}
+                      aria-label={`Delete ${tableLabel(table)}`}
                     >
                       <Delete02Icon size={18} />
                     </button>
@@ -724,7 +725,7 @@ export const StoreTablesManager = ({ storeId, storeSlug, brandSlug, storeName, b
                     variant="secondary"
                     size="sm"
                     className="w-full mt-2"
-                    onClick={() => downloadQR(table.tableNumber)}
+                    onClick={() => downloadQR(table)}
                     disabled={isOptimistic}
                   >
                     <Download01Icon size={14} className="mr-1.5" />

@@ -9,6 +9,7 @@
     "./audio": "./src/audio-player.js",
     "./assets/*": "./assets/*",
     "./pricing": "./src/pricing.mjs",
+    "./promos": "./src/promos.mjs",
     "./gst": "./src/gst.mjs",
     "./phone": "./src/phone.mjs",
     "./plans": "./src/plans.mjs",
@@ -19,6 +20,6 @@
     "src"
   ],
   "scripts": {
-    "build": "node --check src/index.js && node --check src/node.js && node --check src/pricing.mjs && node --check src/gst.mjs"
+    "build": "node --check src/index.js && node --check src/node.js && node --check src/pricing.mjs && node --check src/gst.mjs && node --check src/promos.mjs"
   }
 }

@@ -4,6 +4,33 @@ const { verifyStoreAccess } = require("../menu/menu-service");
 const { broadcastToStore } = require("../orders/sse-service");
 const { tablesStatusCache, invalidateTablesCache } = require("../../lib/cache");
 
+const OPEN_STATUSES = ['DRAFT', 'PENDING_PAYMENT', 'PENDING_VERIFICATION', 'PROCESSING', 'READY', 'SERVED'];
+
+/**
+ * Orders that keep a table engaged: the table's bill is still open, or the order was never paid.
+ * A paid order left at "Cooking"/"Ready" after the bill was closed does not hold the table.
+ */
+const ENGAGING_ORDERS = {
+  status: { in: OPEN_STATUSES },
+  OR: [{ tableSession: { status: 'ACTIVE' } }, { paidAt: null }]
+};
+
+/**
+ * Closes a table's open guest calls (e.g. "bring the bill" once it is paid, or everything when the table is freed).
+ * @param {string[]} [types] only these call types; all when omitted
+ */
+async function closeTableCalls(storeId, tableId, types, resolvedById = null) {
+  const prisma = getPrismaClient();
+  const where = { storeId, tableId, status: { in: ['PENDING', 'ACKNOWLEDGED'] }, ...(types ? { type: { in: types } } : {}) };
+  const calls = await prisma.waiterCall.findMany({ where, select: { id: true } });
+  if (calls.length === 0) return 0;
+  await prisma.waiterCall.updateMany({ where: { id: { in: calls.map(c => c.id) } }, data: { status: 'RESOLVED', escalateAt: null, ...(resolvedById ? { resolvedById } : {}) } });
+  for (const c of calls) {
+    broadcastToStore(storeId, 'WAITER_CALL_RESOLVED', { callId: c.id, tableId, status: 'RESOLVED', resolvedById });
+  }
+  return calls.length;
+}
+
 /** "  terrace " → "terrace"; empty → null. Areas are free text, at most 40 characters. */
 function cleanArea(value) {
   if (value === undefined) return undefined;
@@ -31,9 +58,7 @@ async function getTables(actor, storeId) {
     where: { storeId },
     include: {
       orders: {
-        where: {
-          status: { in: ['DRAFT', 'PENDING_PAYMENT', 'PENDING_VERIFICATION', 'PROCESSING', 'READY', 'SERVED'] }
-        },
+        where: ENGAGING_ORDERS,
         orderBy: { createdAt: 'desc' },
         take: 1
       },
@@ -97,6 +122,9 @@ async function getTables(actor, storeId) {
     const activeOrder = tbl.orders[0] || null;
     const activeSession = tbl.sessions?.[0] || null;
     const isOccupied = Boolean(activeOrder || activeSession);
+    const unpaid = unpaidByTable.get(tbl.id);
+    // Guests still seated but nothing left to pay: staff can free the table
+    const isPaid = isOccupied && !(unpaid?.amount > 0);
 
     // Check if table is currently reserved (within 45 min buffer or right now)
     const tableReservations = reservationsByTable.get(tbl.id) || [];
@@ -134,6 +162,7 @@ async function getTables(actor, storeId) {
       } : null,
       unpaidTotal: unpaidByTable.get(tbl.id)?.amount || 0,
       unpaidOrderCount: unpaidByTable.get(tbl.id)?.count || 0,
+      isPaid,
       activePin: activeSession?.pin || null,
       activeSessionId: activeSession?.id || null,
       activeSessionCreatedAt: activeSession?.createdAt || null,
@@ -328,7 +357,7 @@ async function terminateTableSession(actor, storeId, tableId) {
 }
 
 const RELEASE_ROLES = ['STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
-const OPEN_ORDER_STATUSES = ['DRAFT', 'PENDING_VERIFICATION', 'PENDING_PAYMENT', 'PROCESSING', 'READY', 'SERVED'];
+const OPEN_ORDER_STATUSES = OPEN_STATUSES;
 
 /**
  * A manager frees one or more tables no matter what state they are stuck in, so service can go on.
@@ -353,7 +382,7 @@ async function releaseTables(actor, storeId, input = {}) {
   const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 160) : '';
 
   const [tables, sessions, unpaid] = await Promise.all([
-    prisma.table.findMany({ where: { storeId, id: { in: tableIds } }, select: { id: true, tableNumber: true } }),
+    prisma.table.findMany({ where: { storeId, id: { in: tableIds } }, select: { id: true, tableNumber: true, area: true } }),
     prisma.tableSession.findMany({ where: { storeId, tableId: { in: tableIds }, status: 'ACTIVE' }, select: { id: true, tableId: true } }),
     // Every unpaid open order at these tables, including ones left behind on a bill that was already closed
     prisma.order.findMany({
@@ -396,12 +425,12 @@ async function releaseTables(actor, storeId, input = {}) {
         reason: reason || null,
         amountBefore: cancelledAmount,
         amountAfter: 0,
-        data: { table: table.tableNumber, cancelledOrders }
+        data: { table: table.tableNumber, tableArea: table.area ?? null, cancelledOrders }
       });
     }
 
     if (tableSessions.length > 0 || cancelledOrders > 0) {
-      released.push({ tableId: table.id, tableNumber: table.tableNumber, cancelledOrders, cancelledAmount });
+      released.push({ tableId: table.id, tableNumber: table.tableNumber, area: table.area, cancelledOrders, cancelledAmount });
       broadcastToStore(storeId, 'TABLE_UPDATED', { tableId: table.id });
     }
   }
@@ -409,8 +438,150 @@ async function releaseTables(actor, storeId, input = {}) {
   return { released };
 }
 
+
+// Floor staff who may free a paid table or move a bill
+const TABLE_STAFF_ROLES = ['WAITER', 'CASHIER', 'STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
+const money = (n) => `₹${Math.round((Number(n) || 0) * 100) / 100}`;
+
+/**
+ * Frees a table once the guests have left: closes its bill, clears its guest calls, and resets the PIN.
+ * Anything unpaid blocks it for floor staff; a manager can free it anyway with a reason
+ * (the unpaid orders are then cancelled, see releaseTables).
+ * @param {{ reason?: string }} input
+ */
+async function freeTable(actor, storeId, tableId, input = {}) {
+  if (!actor || !TABLE_STAFF_ROLES.includes(actor.role)) throw createHttpError(403, "Only staff can free a table");
+  await verifyStoreAccess(actor, storeId);
+  const prisma = getPrismaClient();
+  const table = await prisma.table.findFirst({ where: { id: tableId, storeId }, select: { id: true, tableNumber: true, area: true } });
+  if (!table) throw createHttpError(404, "Table not found");
+
+  const unpaid = await prisma.order.findMany({
+    where: { storeId, tableId, paidAt: null, status: { in: OPEN_STATUSES } },
+    select: { id: true, totalAmount: true }
+  });
+  if (unpaid.length > 0) {
+    const due = unpaid.reduce((sum, o) => sum + o.totalAmount, 0);
+    if (!RELEASE_ROLES.includes(actor.role)) {
+      throw createHttpError(409, `${money(due)} is still unpaid on this table. Take the payment first, or move the bill to another table. A manager can free it and cancel what's unpaid.`, { code: "TABLE_HAS_UNPAID", due });
+    }
+    const out = await releaseTables(actor, storeId, { tableIds: [tableId], reason: input.reason });
+    await closeTableCalls(storeId, tableId, null, actor.id);
+    return { freed: true, cancelledOrders: out.released[0]?.cancelledOrders || 0, cancelledAmount: out.released[0]?.cancelledAmount || 0 };
+  }
+
+  const { cancelPendingPaymentsFor } = require("../payments/payment-service");
+  const { logOrderEvent } = require("../audit/audit-service");
+  const sessions = await prisma.tableSession.findMany({ where: { storeId, tableId, status: 'ACTIVE' }, select: { id: true } });
+  for (const session of sessions) {
+    await cancelPendingPaymentsFor(storeId, { tableSessionId: session.id }).catch(() => {});
+    await prisma.tableSession.updateMany({ where: { id: session.id, status: 'ACTIVE' }, data: { status: 'SETTLED' } });
+    await logOrderEvent({ storeId, tableSessionId: session.id, type: 'TABLE_FREED', actor, reason: input.reason || null, data: { table: table.tableNumber, tableArea: table.area ?? null } });
+  }
+  const callsClosed = await closeTableCalls(storeId, tableId, null, actor.id);
+
+  invalidateTablesCache(storeId);
+  broadcastToStore(storeId, 'TABLE_UPDATED', { tableId });
+  return { freed: sessions.length > 0 || callsClosed > 0, cancelledOrders: 0, cancelledAmount: 0 };
+}
+
+/**
+ * Moves a table's open bill to another table without cancelling or re-ordering anything.
+ * - target table free: the whole bill (orders, payments, PIN) moves there
+ * - target table already has a bill: the two bills are joined into the target's bill
+ *   (only before any payment has started on either, and without promo codes on them)
+ * @param {{ toTableId: string }} input
+ */
+async function moveTableBill(actor, storeId, fromTableId, input = {}) {
+  if (!actor || !TABLE_STAFF_ROLES.includes(actor.role)) throw createHttpError(403, "Only staff can move a bill");
+  await verifyStoreAccess(actor, storeId);
+  const prisma = getPrismaClient();
+  const toTableId = String(input.toTableId || '');
+  if (!toTableId || toTableId === fromTableId) throw createHttpError(400, "Choose the table to move the bill to");
+
+  const tables = await prisma.table.findMany({ where: { storeId, id: { in: [fromTableId, toTableId] } }, select: { id: true, tableNumber: true, area: true, isActive: true } });
+  const from = tables.find(t => t.id === fromTableId);
+  const to = tables.find(t => t.id === toTableId);
+  if (!from || !to) throw createHttpError(404, "Table not found");
+  if (!to.isActive) throw createHttpError(409, "That table is switched off. Turn it on under Tables first.");
+
+  const result = await prisma.$transaction(async (tx) => {
+    // Same lock new orders take, so a guest ordering at either table can't slip in mid-move
+    for (const id of [fromTableId, toTableId].sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`table_session:${id}`}))`;
+    }
+    const fromSession = await tx.tableSession.findFirst({ where: { storeId, tableId: fromTableId, status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } });
+    const fromOrders = await tx.order.findMany({ where: { storeId, tableId: fromTableId, ...ENGAGING_ORDERS }, select: { id: true } });
+    if (!fromSession && fromOrders.length === 0) throw createHttpError(409, "This table has no open bill to move.");
+
+    const toSession = await tx.tableSession.findFirst({ where: { storeId, tableId: toTableId, status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } });
+    const toOrders = await tx.order.count({ where: { storeId, tableId: toTableId, ...ENGAGING_ORDERS } });
+
+    // Every order of the moving bill, plus open ones sitting on the table outside a bill
+    const movingIds = new Set(fromOrders.map(o => o.id));
+    if (fromSession) {
+      (await tx.order.findMany({ where: { tableSessionId: fromSession.id }, select: { id: true } })).forEach(o => movingIds.add(o.id));
+    }
+    const ids = [...movingIds];
+
+    if (!toSession && toOrders === 0) {
+      if (fromSession) await tx.tableSession.update({ where: { id: fromSession.id }, data: { tableId: toTableId } });
+      if (ids.length) await tx.order.updateMany({ where: { id: { in: ids } }, data: { tableId: toTableId } });
+      return { mode: 'MOVED', sessionId: fromSession?.id || null, orderIds: ids };
+    }
+
+    // Joining two bills
+    if (!toSession) throw createHttpError(409, "The other table has orders that aren't on a bill yet. Settle or free it first.");
+    const started = await tx.payment.count({
+      where: { tableSessionId: { in: [toSession.id, fromSession?.id].filter(Boolean) }, status: { in: ['PAID', 'PENDING'] } }
+    });
+    if (started > 0) throw createHttpError(409, "A payment has already started on one of these bills. Finish or cancel it, then join the tables.");
+    if (fromSession?.promoCodeId || toSession.promoCodeId) throw createHttpError(409, "Remove the promo code from the bill first, join the tables, then add it again.");
+
+    if (ids.length) await tx.order.updateMany({ where: { id: { in: ids } }, data: { tableId: toTableId, tableSessionId: toSession.id } });
+    if (fromSession) await tx.tableSession.update({ where: { id: fromSession.id }, data: { status: 'CANCELLED' } });
+    await tx.tableSession.update({ where: { id: toSession.id }, data: { lastOrderAt: new Date() } });
+    return { mode: 'JOINED', sessionId: toSession.id, orderIds: ids };
+  });
+
+  // Guest calls follow the guests
+  await prisma.waiterCall.updateMany({ where: { storeId, tableId: fromTableId, status: { in: ['PENDING', 'ACKNOWLEDGED'] } }, data: { tableId: toTableId } });
+
+  const { logOrderEvent } = require("../audit/audit-service");
+  await logOrderEvent({
+    storeId,
+    tableSessionId: result.sessionId,
+    type: 'TABLE_MOVED',
+    actor,
+    data: { from: from.tableNumber, fromArea: from.area, to: to.tableNumber, toArea: to.area, mode: result.mode, orders: result.orderIds.length }
+  });
+
+  invalidateTablesCache(storeId);
+  broadcastToStore(storeId, 'TABLE_UPDATED', { tableId: fromTableId });
+  broadcastToStore(storeId, 'TABLE_UPDATED', { tableId: toTableId });
+  // Kitchen and waiter screens show the new table on tickets that are still open
+  try {
+    const { getOrderById } = require("../orders/order-service");
+    const open = await prisma.order.findMany({ where: { id: { in: result.orderIds }, status: { in: OPEN_STATUSES } }, select: { id: true } });
+    for (const o of open) broadcastToStore(storeId, 'ORDER_UPDATED', await getOrderById(storeId, o.id));
+  } catch (err) {
+    console.error('[Tables] move broadcast failed:', err.message);
+  }
+
+  return {
+    mode: result.mode,
+    from: { id: from.id, tableNumber: from.tableNumber, area: from.area },
+    to: { id: to.id, tableNumber: to.tableNumber, area: to.area },
+    orders: result.orderIds.length
+  };
+}
+
 module.exports = {
   releaseTables,
+  freeTable,
+  moveTableBill,
+  closeTableCalls,
+  ENGAGING_ORDERS,
   getTables,
   createTable,
   createTables,

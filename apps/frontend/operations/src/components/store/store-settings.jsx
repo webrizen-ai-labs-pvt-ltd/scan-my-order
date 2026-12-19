@@ -4,7 +4,7 @@ import { Button, Input, Label } from '@smo/ui';
 import {
   Store01Icon, Clock01Icon, PercentIcon, SmartPhone01Icon, UserGroupIcon, ViewIcon, Loading03Icon,
   Delete02Icon, PlusSignIcon, Copy01Icon, DeliveryTruck01Icon, LinkSquare02Icon, CheckmarkCircle02Icon, ShoppingBag01Icon, ComputerIcon, VolumeHighIcon, PlayIcon, StarIcon,
-  PrinterIcon,
+  PrinterIcon, ChefHatIcon,
 } from 'hugeicons-react';
 import api from '../../lib/api';
 import { useAuthStore } from '../../store/authStore';
@@ -58,8 +58,52 @@ function editableFrom(store) {
     showRatings: store.showRatings !== false,
     inventoryMode: store.inventoryMode === 'ADVANCED' ? 'ADVANCED' : 'BASIC',
     printStations: Array.isArray(store.printStations) ? store.printStations.map(s => ({ ...s })) : [],
+    // Kitchen timer: stored as minutes (0 = off); the minutes are kept while it's switched off
+    autoReadyOn: Number(store.autoReadyMinutes ?? 10) > 0,
+    autoReadyMinutes: Number(store.autoReadyMinutes ?? 10) > 0 ? Number(store.autoReadyMinutes ?? 10) : 10,
   };
 }
+
+const AUTO_READY_CHOICES = [5, 8, 10, 15, 20, 30];
+
+/** "1:15 pm" for an order sent to the kitchen at 1:00 pm */
+const readyExample = (minutes) => {
+  const d = new Date(2000, 0, 1, 13, 0);
+  d.setMinutes(d.getMinutes() + Number(minutes));
+  return fmtTime(`${d.getHours()}:${d.getMinutes()}`);
+};
+
+/** Minutes until a cooking order turns Ready by itself: quick picks plus any other number */
+const AutoReadyMinutes = ({ value, onChange, disabled }) => {
+  const custom = !AUTO_READY_CHOICES.includes(Number(value));
+  return (
+    <div className={`flex flex-col gap-2 max-w-xl ${disabled ? 'opacity-50' : ''}`}>
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Minutes in the kitchen">
+        {AUTO_READY_CHOICES.map(m => {
+          const picked = Number(value) === m;
+          return (
+            <button key={m} type="button" role="radio" aria-checked={picked} disabled={disabled} onClick={() => onChange(m)}
+              className={`h-9 min-w-[60px] px-3 rounded-md border text-sm font-medium tabular-nums ${picked ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900' : 'border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 enabled:hover:border-zinc-400'}`}>
+              {m} min
+            </button>
+          );
+        })}
+        <div className="flex items-center gap-1.5 ml-1">
+          <span className="text-xs text-zinc-500">Other</span>
+          <Input
+            type="number" min="1" max="120" step="1" inputMode="numeric" disabled={disabled}
+            value={custom ? value : ''}
+            placeholder="—"
+            onChange={e => onChange(e.target.value === '' ? '' : Math.round(Number(e.target.value)))}
+            aria-label="Other number of minutes"
+            className={`h-9 w-20 text-right tabular-nums ${custom ? 'border-zinc-900 dark:border-zinc-100' : ''}`}
+          />
+          <span className="text-xs text-zinc-500">min</span>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 /** On/off setting with a title and an explanation */
 const ToggleRow = ({ checked, onChange, title, hint, disabled }) => (
@@ -339,7 +383,8 @@ export const StoreSettings = ({ store, onSaved }) => {
   const taxProblem = form.taxRules.some(r => !String(r.name).trim() || r.rate === '' || Number(r.rate) < 0 || Number(r.rate) > 100);
   // Every station needs a name, and "only these categories" needs at least one category
   const stationProblem = form.printStations.some(s => !String(s.name).trim() || (s._picking && !(s.categoryIds || []).length));
-  const valid = form.name.trim().length >= 2 && !taxProblem && !stationProblem;
+  const autoReadyProblem = form.autoReadyOn && !(Number.isInteger(Number(form.autoReadyMinutes)) && form.autoReadyMinutes !== '' && Number(form.autoReadyMinutes) >= 1 && Number(form.autoReadyMinutes) <= 120);
+  const valid = form.name.trim().length >= 2 && !taxProblem && !stationProblem && !autoReadyProblem;
 
   const save = async () => {
     if (!valid || saving) return;
@@ -359,6 +404,7 @@ export const StoreSettings = ({ store, onSaved }) => {
       startBeforeUpiConfirmed: form.startBeforeUpiConfirmed,
       payAtCounter: form.payAtCounter,
       posLayout: form.posLayout,
+      autoReadyMinutes: form.autoReadyOn ? Number(form.autoReadyMinutes) : 0,
       printStations: cleanStationsForSave(form.printStations),
       notificationSound: form.notificationSound,
       googleReviewUrl: form.googleReviewUrl.trim(),
@@ -396,6 +442,7 @@ export const StoreSettings = ({ store, onSaved }) => {
     { id: 'taxes', label: 'Taxes', hint: 'GST on bills', icon: PercentIcon },
     ...(isOwner ? [{ id: 'payments', label: 'Payments', hint: 'Store UPI ID', icon: SmartPhone01Icon }] : []),
     { id: 'pos', label: 'POS', hint: 'Billing screen', icon: ComputerIcon },
+    { id: 'kitchen', label: 'Kitchen', hint: 'Auto-ready timer', icon: ChefHatIcon },
     { id: 'printers', label: 'Printers', hint: 'Print stations', icon: PrinterIcon },
     { id: 'sounds', label: 'Sounds', hint: 'Notification tone', icon: VolumeHighIcon },
     { id: 'reviews', label: 'Reviews', hint: 'Ratings & Google link', icon: StarIcon },
@@ -420,6 +467,7 @@ export const StoreSettings = ({ store, onSaved }) => {
     payments: form.offlineUpiId !== saved.offlineUpiId || form.offlineUpiPayeeName !== saved.offlineUpiPayeeName,
     visibility: form.status !== saved.status,
     pos: form.posLayout !== saved.posLayout,
+    kitchen: form.autoReadyOn !== saved.autoReadyOn || (form.autoReadyOn && String(form.autoReadyMinutes) !== String(saved.autoReadyMinutes)),
     printers: JSON.stringify(cleanStationsForSave(form.printStations)) !== JSON.stringify(cleanStationsForSave(saved.printStations)),
     sounds: form.notificationSound !== saved.notificationSound,
     inventory: form.inventoryMode !== saved.inventoryMode,
@@ -653,6 +701,28 @@ export const StoreSettings = ({ store, onSaved }) => {
                   </button>
                 ))}
               </div>
+            </Row>
+          </Panel>
+        )}
+
+        {active === 'kitchen' && (
+          <Panel title="Kitchen" description="How long food may stay on the kitchen screen before it counts as ready.">
+            <Row label="Auto-ready timer" hint="Useful when the kitchen is busy and forgets to tap Ready. The kitchen can still mark food ready sooner, item by item or all at once.">
+              <ToggleRow
+                checked={form.autoReadyOn}
+                onChange={set('autoReadyOn')}
+                title="Mark food ready automatically"
+                hint="After this many minutes in the kitchen, an order turns Ready by itself and the waiter is told to collect it. Delays the kitchen announces are added on top."
+              />
+            </Row>
+            <Row label="Minutes in the kitchen" hint="Counted from when the kitchen got the order. If the kitchen recalls a Ready order, the clock starts again from the recall.">
+              <AutoReadyMinutes value={form.autoReadyMinutes} onChange={set('autoReadyMinutes')} disabled={!form.autoReadyOn} />
+              {autoReadyProblem && <p className="mt-2 text-xs text-red-600">Enter a whole number of minutes from 1 to 120.</p>}
+              <p className="mt-2 text-xs text-zinc-500 max-w-xl">
+                {form.autoReadyOn && !autoReadyProblem
+                  ? `Example: an order sent to the kitchen at 1:00 pm turns Ready at ${readyExample(form.autoReadyMinutes)}, or later if the kitchen announced a delay.`
+                  : 'Off: orders stay on the kitchen screen until someone marks them ready.'}
+              </p>
             </Row>
           </Panel>
         )}

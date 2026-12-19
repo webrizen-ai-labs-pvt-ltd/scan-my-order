@@ -17,6 +17,7 @@ import { CancelOrderDialog } from '../../components/pos/cancel-order-dialog';
 import { useAuthStore } from '../../store/authStore';
 import { PromoChoice } from '../../components/payments/promo-choice';
 import { PROMO_ROLES, promoStateOf } from '../../lib/promo';
+import { tableLabel } from '../../lib/tables';
 
 const BillLines = ({ items }) => (
   <div className="flex flex-col divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -287,16 +288,16 @@ export const PosCheckoutPage = () => {
     data.refreshTables();
     if (!paidOnOpen.current) {
       const inv = fresh.invoice;
-      toast(`${isTable ? `Table ${fresh.session.tableNumber} bill paid` : 'Payment complete'}${inv ? ` · ${inv.kind === 'CORPORATE' ? 'Corporate invoice' : 'Invoice'} ${inv.number}` : ''}`, 'success');
+      toast(`${isTable ? `${tableLabel({ tableNumber: fresh.session.tableNumber, area: fresh.session.tableArea })} bill paid` : 'Payment complete'}${inv ? ` · ${inv.kind === 'CORPORATE' ? 'Corporate invoice' : 'Invoice'} ${inv.number}` : ''}`, 'success');
     }
   }, [loadBill, isTable, toast, data, handOverId, storeId]);
 
   const draftTable = isDraft ? data.tables.find(t => t.id === cart.tableId) : null;
   const title = isDraft
-    ? `New order${draftTable ? ` · Table ${draftTable.tableNumber}` : cart.orderType === 'TAKEAWAY' ? ' · Takeaway' : ''}`
+    ? `New order${draftTable ? ` · ${tableLabel(draftTable)}` : cart.orderType === 'TAKEAWAY' ? ' · Takeaway' : ''}`
     : isTable
-      ? `Table ${bill?.session?.tableNumber ?? ''} · Bill`
-      : `Order #${id.slice(-6).toUpperCase()}${bill?.table ? ` · Table ${bill.table.tableNumber}` : bill ? ' · Takeaway' : ''}`;
+      ? `${tableLabel({ tableNumber: bill?.session?.tableNumber, area: bill?.session?.tableArea }) || 'Table'} · Bill`
+      : `Order #${id.slice(-6).toUpperCase()}${bill?.table ? ` · ${tableLabel(bill.table)}` : bill ? ' · Takeaway' : ''}`;
 
   const shownBill = isDraft ? draftBill : bill;
 
@@ -514,6 +515,8 @@ export const PosCheckoutPage = () => {
                   error={promoError}
                   onApply={applyPromo}
                   onRemove={removePromo}
+                  promos={data.promos}
+                  subTotal={shownBill?.subTotal || 0}
                 />
               )}
               {!receipt && billOpen && (

@@ -14,6 +14,8 @@ import {
   LockKeyIcon,
 } from 'hugeicons-react';
 import { computeLineUnitPrice } from '@smo/shared/pricing';
+import { PromoPicker } from '../payments/promo-picker';
+import { tableLabel } from '../../lib/tables';
 
 /**
  * Right side of the POS terminal: order type, lines, totals and checkout actions.
@@ -25,6 +27,7 @@ export const CartPanel = ({
   selectedTable,
   totals,
   promo,
+  promos = [],
   onApplyPromo,
   onRemovePromo,
   onSetOrderType,
@@ -39,17 +42,11 @@ export const CartPanel = ({
   busy,
   blockReason,
 }) => {
-  const [promoInput, setPromoInput] = useState('');
   const [activeNoteId, setActiveNoteId] = useState(null);
 
   const itemCount = lines.reduce((n, l) => n + l.quantity, 0);
   const isOccupied = Boolean(selectedTable?.isOccupied);
   const disabled = lines.length === 0 || busy || Boolean(blockReason);
-
-  const submitPromo = () => {
-    const code = promoInput.trim().toUpperCase();
-    if (code && onApplyPromo(code)) setPromoInput('');
-  };
 
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden rounded-2xl border border-stone-200/90 bg-white dark:border-zinc-800 dark:bg-zinc-900 shadow-sm">
@@ -95,7 +92,7 @@ export const CartPanel = ({
         {orderType === 'DINE_IN' && isOccupied && (
           <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
             <div className="flex items-center justify-between gap-2 font-bold">
-              <span>Adding to Table {selectedTable.tableNumber}</span>
+              <span>Adding to {tableLabel(selectedTable)}</span>
               {selectedTable.activePin && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-white/70 px-1.5 py-0.5 font-mono dark:bg-blue-900/40">
                   <LockKeyIcon size={11} /> PIN {selectedTable.activePin}
@@ -189,34 +186,25 @@ export const CartPanel = ({
       </div>
 
       <div className="shrink-0 border-t border-stone-200/90 bg-stone-50/80 dark:border-zinc-800 dark:bg-zinc-950/70 p-3 flex flex-col gap-3">
-        <div className="flex items-center gap-2 bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-700 rounded-full pl-3.5 pr-1.5 py-1.5">
-          {promo ? (
-            <div className="flex items-center justify-between flex-1">
-              <span className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                <CheckmarkCircle02Icon size={13} /> {promo.code} applied
-              </span>
-              <button type="button" aria-label="Remove promo" onClick={onRemovePromo} className="size-7 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40">
-                <Cancel01Icon size={13} />
-              </button>
-            </div>
-          ) : (
-            <>
-              <input
-                type="text"
-                value={promoInput}
-                onChange={e => setPromoInput(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && submitPromo()}
-                placeholder="Promo code"
-                aria-label="Promo code"
-                disabled={lines.length === 0}
-                className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-xs uppercase tracking-wide outline-none placeholder-stone-400 font-medium"
-              />
-              <button type="button" onClick={submitPromo} disabled={lines.length === 0 || !promoInput.trim()} className="shrink-0 h-8 px-3.5 rounded-full bg-amber-400 text-amber-950 text-[11px] font-bold hover:bg-amber-500 disabled:opacity-30">
-                Apply
-              </button>
-            </>
-          )}
-        </div>
+        {promo ? (
+          <div className="flex items-center gap-2 bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-700 rounded-full pl-3.5 pr-1.5 py-1.5">
+            <span className="min-w-0 flex-1 text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1">
+              <CheckmarkCircle02Icon size={13} className="shrink-0" />
+              <span className="truncate">{promo.code} applied{totals.discountAmount > 0 ? ` · saves ₹${totals.discountAmount}` : ''}</span>
+            </span>
+            <button type="button" aria-label="Remove promo" onClick={onRemovePromo} className="size-7 shrink-0 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40">
+              <Cancel01Icon size={13} />
+            </button>
+          </div>
+        ) : (
+          <PromoPicker
+            compact
+            promos={promos}
+            subTotal={totals.subTotal}
+            disabled={lines.length === 0}
+            onApply={onApplyPromo}
+          />
+        )}
 
         <div className="flex flex-col gap-1 text-xs">
           <div className="flex justify-between text-stone-500 dark:text-zinc-400">

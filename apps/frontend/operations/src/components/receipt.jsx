@@ -1,5 +1,7 @@
 import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import { receiptPaymentLines } from '../lib/session-receipt';
+import { tableLabel } from '../lib/tables';
 
 // Razorpay's QR image is a 674×1644 poster; the scannable card sits at x 107–567, y 520–1132
 const POSTER = { w: 674, x: 107, y: 520, cw: 460, ch: 612 };
@@ -52,6 +54,7 @@ export const Receipt = React.forwardRef(({ order, storeData, payQr }, ref) => {
   const isPaid = Boolean(order.paidAt) || order.status === 'SETTLED';
   const paidSoFar = (order.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
   const amountDue = Math.max(0, order.totalAmount - paidSoFar);
+  const paymentLines = receiptPaymentLines(order);
 
   const formattedDate = new Intl.DateTimeFormat('en-IN', {
     dateStyle: 'medium',
@@ -93,7 +96,7 @@ export const Receipt = React.forwardRef(({ order, storeData, payQr }, ref) => {
         </div>
         <div className="flex justify-between">
           <span>Type: {order.type === 'DINE_IN' ? 'Dine-In' : 'Takeaway'}</span>
-          {order.table && <span className="font-bold text-lg">Table: {order.table.tableNumber}</span>}
+          {order.table && <span className="font-bold text-lg">Table: {order.table.area ? tableLabel(order.table) : order.table.tableNumber}</span>}
           {!order.table && order.pickupNumber != null && <span className="font-bold text-lg">Pickup #{order.pickupNumber}</span>}
         </div>
         {/* A bill printed with a payment QR is for the guest to pay: no status line on it */}
@@ -187,51 +190,31 @@ export const Receipt = React.forwardRef(({ order, storeData, payQr }, ref) => {
       )}
 
 
-      {order.payments?.length > 0 ? (
+      {paymentLines.length > 0 && (
         <div className="border-b border-dashed border-black pb-2 mb-2 text-xs">
-          <div className="font-bold mb-1 uppercase tracking-wider">Paid by</div>
-          {order.payments.map((p) => (
-            <div key={p.id}>
+          <div className="font-bold mb-1 uppercase tracking-wider">{isPaid ? 'Paid by' : 'Paid so far'}</div>
+          {paymentLines.map((p) => (
+            <div key={p.key}>
               <div className="flex justify-between">
-                <span>{p.channel === 'CASH' ? 'Cash' : p.channel === 'CARD' ? 'Card' : p.channel === 'UPI_OFFLINE' ? 'UPI' : p.channel === 'DUES' ? `Dues (${p.duesAccount?.name || 'account'})` : 'Online (UPI/Card)'}</span>
-                <span>₹{p.amount.toFixed(2)}</span>
+                <span>{p.label}</span>
+                <span>₹{Number(p.amount).toFixed(2)}</span>
               </div>
-              {p.channel === 'CASH' && p.cashTendered > p.amount && (
+              {p.cashTendered > p.amount && (
                 <div className="flex justify-between pl-2 text-zinc-600">
-                  <span>Tendered ₹{p.cashTendered.toFixed(2)}</span>
-                  <span>Change ₹{(p.changeDue || 0).toFixed(2)}</span>
+                  <span>Tendered ₹{Number(p.cashTendered).toFixed(2)}</span>
+                  <span>Change ₹{Number(p.changeDue || 0).toFixed(2)}</span>
                 </div>
               )}
             </div>
           ))}
+          {paymentLines.length > 1 && (
+            <div className="flex justify-between font-bold pt-1 border-t border-dotted border-zinc-400">
+              <span>Total paid</span>
+              <span>₹{paymentLines.reduce((s, p) => s + Number(p.amount || 0), 0).toFixed(2)}</span>
+            </div>
+          )}
         </div>
-      ) : order.paymentMethod === 'SPLIT' ? (
-        <div className="border-t border-dashed border-black pt-2 pb-2 mb-2 text-xs">
-          <div className="font-bold mb-1 uppercase tracking-wider">Payment Breakdown:</div>
-          <div className="flex justify-between">
-            <span>Cash Tendered:</span>
-            <span>₹{(order.cashAmount || 0).toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Online (UPI):</span>
-            <span>₹{(order.onlineAmount || 0).toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between font-bold pt-1 border-t border-dotted border-zinc-400">
-            <span>Total Settled:</span>
-            <span>₹{((order.cashAmount || 0) + (order.onlineAmount || 0)).toFixed(2)}</span>
-          </div>
-        </div>
-      ) : order.paymentMethod === 'CASH' ? (
-        <div className="flex justify-between text-xs mb-2 pb-2 border-b border-dashed border-black">
-          <span>Payment Method:</span>
-          <span className="font-semibold">Cash (₹{(order.cashAmount || order.totalAmount).toFixed(2)})</span>
-        </div>
-      ) : order.paymentMethod === 'ONLINE' ? (
-        <div className="flex justify-between text-xs mb-2 pb-2 border-b border-dashed border-black">
-          <span>Payment Method:</span>
-          <span className="font-semibold">Online / UPI (₹{(order.onlineAmount || order.totalAmount).toFixed(2)})</span>
-        </div>
-      ) : null}
+      )}
 
       {order.refunds?.length > 0 && (
         <div className="border-b border-dashed border-black pb-2 mb-2 text-xs">

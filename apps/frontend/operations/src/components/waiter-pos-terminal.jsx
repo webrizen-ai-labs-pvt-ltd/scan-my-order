@@ -8,10 +8,18 @@ import { Receipt } from './receipt';
 import { PaymentCollectorSheet } from './payments/payment-collector-sheet';
 import { printReceipt } from '../lib/print-receipt';
 import { CustomerPicker } from './pos/customer-picker';
+import { PromoPicker } from './payments/promo-picker';
+import { MoveBillDialog, FreeTableDialog } from './tables/table-bill-actions';
+import { tableLabel } from '../lib/tables';
+import { useAuthStore } from '../store/authStore';
 
 export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
   const [menu, setMenu] = useState([]);
   const [tables, setTables] = useState([]);
+  const role = useAuthStore(s => s.user?.role);
+  const [moving, setMoving] = useState(null); // table whose bill is moving
+  const [freeing, setFreeing] = useState(null); // table being freed
+  const [tableNote, setTableNote] = useState(''); // "Bill moved…" confirmation
   const [storeData, setStoreData] = useState(null);
   const [promos, setPromos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -25,7 +33,6 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
   const [cart, setCart] = useState([]);
   const [orderType, setOrderType] = useState('DINE_IN');
   const [selectedTableId, setSelectedTableId] = useState('');
-  const [promoCodeInput, setPromoCodeInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState(null);
   // Optional: who the order is for, so they show up in the customer directory
   const [customerName, setCustomerName] = useState('');
@@ -96,19 +103,20 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
     });
   }, [selectedStoreId, token]);
 
-  const applyPromo = () => {
-    const promo = promos.find(p => p.code === promoCodeInput.toUpperCase() && p.isActive);
+  /** @returns {boolean} applied */
+  const applyPromo = (input) => {
+    const code = String(input || '').trim().toUpperCase();
+    const promo = promos.find(p => p.code.toUpperCase() === code && p.isActive && (!p.validUntil || new Date(p.validUntil) > new Date()));
     if (!promo) {
       alert("Invalid or inactive promo code.");
-      setAppliedPromo(null);
-      return;
+      return false;
     }
     if (computeCartSubTotal(cart) < promo.minOrderValue) {
       alert(`Minimum order value for this promo is ₹${promo.minOrderValue}`);
-      setAppliedPromo(null);
-      return;
+      return false;
     }
     setAppliedPromo(promo);
+    return true;
   };
 
   const selectedCategoryItems = useMemo(() => {
@@ -197,7 +205,6 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
     setCart([]);
     setSelectedTableId('');
     setAppliedPromo(null);
-    setPromoCodeInput('');
     setCustomerName('');
     setCustomerPhone('');
     setIsCartOpen(false);
@@ -416,7 +423,13 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
                         const isOccupied = Boolean(t.isOccupied || t.currentOrder);
 
                         let badge;
-                        if (isOccupied) {
+                        if (isOccupied && t.isPaid) {
+                          // Bill paid, guests may still be seated: free it when they leave
+                          badge = {
+                            label: 'Paid · free it',
+                            tone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+                          };
+                        } else if (isOccupied) {
                           badge = {
                             label: t.activePin ? `Occupied · PIN ${t.activePin}` : 'Occupied',
                             tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
@@ -437,11 +450,10 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
                           <SelectItem key={t.id} value={t.id} className="text-sm py-2">
                             <div className="flex items-center justify-between w-full gap-2 min-w-0">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-bold truncate">Table {t.tableNumber}</span>
+                                <span className="font-bold truncate">{tableLabel(t)}</span>
                                 <span className="text-[10px] text-zinc-400 shrink-0">
                                   ({t.capacity || 4}p)
                                 </span>
-                                {t.area && <span className="text-[10px] text-zinc-400 truncate">· {t.area}</span>}
                               </div>
                               <span className={`px-1.5 rounded text-[10px] font-bold border shrink-0 ${badge.tone}`}>
                                 {badge.label}
@@ -457,13 +469,24 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
                 {(() => {
                   // Staff can add to occupied tables without the guest PIN; say where the items will go
                   const t = tables.find((x) => x.id === selectedTableId);
-                  if (!t || !(t.isOccupied || t.currentOrder)) return null;
+                  if (!t || !(t.isOccupied || t.currentOrder)) return tableNote ? <p className="text-[11px] text-emerald-700 dark:text-emerald-400">{tableNote}</p> : null;
 
                   return (
-                    <p className="text-[11px] text-blue-700 dark:text-blue-300">
-                      Adding to Table {t.tableNumber}'s open bill
-                      {t.unpaidTotal > 0 ? ` (₹${t.unpaidTotal} so far)` : ''} — no PIN needed.
-                    </p>
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-[11px] text-blue-700 dark:text-blue-300">
+                        {t.isPaid
+                          ? `Everything on ${tableLabel(t)} is paid. Free it when the guests leave, or add more items.`
+                          : `Adding to ${tableLabel(t)}'s open bill${t.unpaidTotal > 0 ? ` (₹${t.unpaidTotal} so far)` : ''} — no PIN needed.`}
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button type="button" onClick={() => setMoving(t)} className="h-8 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800">
+                          Move bill
+                        </button>
+                        <button type="button" onClick={() => setFreeing(t)} className={`h-8 rounded-lg border text-[11px] font-semibold ${t.isPaid ? 'border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400' : 'border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'}`}>
+                          Free table
+                        </button>
+                      </div>
+                    </div>
                   );
                 })()}
               </div>
@@ -510,29 +533,13 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
 
           {/* Promo Input */}
           <div className="px-3 py-2 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="Promo Code"
-                className="flex-1 px-3 py-2 text-sm border border-zinc-300 rounded-lg dark:bg-zinc-950 dark:border-zinc-700 focus:outline-none"
-                value={promoCodeInput}
-                onChange={e => setPromoCodeInput(e.target.value)}
-                disabled={!!appliedPromo}
-              />
-              {appliedPromo ? (
-                <Button variant="outline" className="h-[38px] px-4 rounded-lg border-zinc-300 text-sm" onClick={() => { setAppliedPromo(null); setPromoCodeInput(''); }}>
-                  Remove
-                </Button>
-              ) : (
-                <Button variant="outline" className="h-[38px] px-4 rounded-lg border-zinc-300 text-sm" onClick={applyPromo}>
-                  Apply
-                </Button>
-              )}
-            </div>
-            {appliedPromo && (
-              <div className="text-xs text-green-600 mt-1 flex items-center gap-1 font-medium">
-                <Tag01Icon size={14} /> Promo {appliedPromo.code} applied!
+            {appliedPromo ? (
+              <div className="flex items-center justify-between gap-2 text-xs text-green-600 font-medium">
+                <span className="flex items-center gap-1"><Tag01Icon size={14} /> Promo {appliedPromo.code} applied</span>
+                <button type="button" onClick={() => setAppliedPromo(null)} className="rounded-md border border-zinc-300 px-2 py-1 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300">Remove</button>
               </div>
+            ) : (
+              <PromoPicker compact promos={promos} subTotal={computeCartSubTotal(cart)} disabled={cart.length === 0} onApply={applyPromo} />
             )}
           </div>
 
@@ -707,6 +714,28 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
           setPayOrderId(null);
           const orderRes = await api.get(`/stores/${selectedStoreId}/orders/${id}`).catch(() => null);
           if (orderRes?.data?.success) setReceiptOrder(orderRes.data.data);
+        }}
+      />
+
+      <MoveBillDialog
+        storeId={selectedStoreId}
+        fromTable={moving}
+        tables={tables}
+        onClose={() => setMoving(null)}
+        onMoved={(r) => {
+          setTableNote(r.mode === 'JOINED' ? `Bills joined on ${tableLabel(r.to)}.` : `Bill moved from ${tableLabel(r.from)} to ${tableLabel(r.to)}.`);
+          setSelectedTableId(r.to.id);
+          fetchTables();
+        }}
+      />
+      <FreeTableDialog
+        storeId={selectedStoreId}
+        table={freeing}
+        role={role}
+        onClose={() => setFreeing(null)}
+        onFreed={() => {
+          setTableNote(`${tableLabel(freeing)} is free.`);
+          fetchTables();
         }}
       />
     </div>

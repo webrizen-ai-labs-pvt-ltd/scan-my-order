@@ -1,3 +1,4 @@
+import { tableLabel } from './tables';
 /**
  * Print-quality table QR card (PNG), drawn fresh at full size rather than screenshotting the
  * on-screen preview.
@@ -66,7 +67,7 @@ function fitText(ctx, text, maxWidth, size, weight) {
  * @param {SVGSVGElement} svgEl the table's QR preview (QRCodeSVG with an excavated logo)
  * @returns {Promise<string|null>} PNG data URL
  */
-export async function renderTableQrCard(svgEl, { tableNumber, storeName, logoSrc }) {
+export async function renderTableQrCard(svgEl, { tableNumber, area = null, storeName, logoSrc }) {
   if (!svgEl) return null;
   if (document.fonts?.ready) await document.fonts.ready.catch(() => {});
 
@@ -141,9 +142,9 @@ export async function renderTableQrCard(svgEl, { tableNumber, storeName, logoSrc
     ctx.drawImage(logo, bx + (bw - lw) / 2, by + (bh - lh) / 2, lw, lh);
   }
 
-  // Table number in a yellow pill
-  const label = `Table ${tableNumber}`;
-  ctx.font = `800 96px ${FONT}`;
+  // Table name in a yellow pill: "Terrace 4", or "Table 4" with no area (long area names shrink to fit)
+  const label = tableLabel({ tableNumber, area });
+  fitText(ctx, label, CARD_WIDTH - 260, 96, 800);
   const pillW = Math.max(420, ctx.measureText(label).width + 140);
   const pillH = 150;
   const pillY = qrY + QR_SIZE + 60;

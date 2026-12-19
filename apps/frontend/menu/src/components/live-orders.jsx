@@ -19,6 +19,7 @@ import { initAudioUnlock, playNotificationChime, getAudioMuted, setAudioMuted } 
 import { usePushNotifications } from '../hooks/use-push-notifications';
 import { announceOrderFinished } from '../lib/review-events';
 import { UpiPaySheet } from './upi-pay-sheet';
+import { tableLabel } from '../lib/table-label';
 
 const STATUS_MAPPING = {
   DRAFT: { label: 'Draft', icon: Time02Icon, color: 'text-zinc-500', bg: 'bg-zinc-100' },
@@ -53,7 +54,7 @@ function orderProgress(order) {
  * @param {'aboveCart'|'besideWaiter'|'bottom'} [props.placement] where the "Live orders" pill sits:
  *   above the cart bar, at the bottom next to the corner waiter, or at the bottom on its own
  */
-export const LiveOrders = ({ storeId, tableNumber, activeSessionId, placement = 'bottom', refreshKey = 0 }) => {
+export const LiveOrders = ({ storeId, tableNumber, tableArea = null, activeSessionId, placement = 'bottom', refreshKey = 0 }) => {
   const { token } = useAuthStore();
   const [orders, setOrders] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -269,7 +270,7 @@ export const LiveOrders = ({ storeId, tableNumber, activeSessionId, placement = 
             <div className="flex items-center justify-between border-b border-zinc-200 p-4 dark:border-zinc-800">
               <div>
                 <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">Live Orders</h2>
-                {tableNumber && <p className="text-xs text-zinc-500">Table {tableNumber}</p>}
+                {tableNumber && <p className="text-xs text-zinc-500">{tableLabel(tableNumber, tableArea || billData?.session?.tableArea)}</p>}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -443,7 +444,7 @@ export const LiveOrders = ({ storeId, tableNumber, activeSessionId, placement = 
               {/* Session Meta */}
               <div className="py-3 border-b border-dashed border-zinc-300 text-[11px] space-y-1">
                 <div className="flex justify-between">
-                  <span>Table: {billData.session.tableNumber}</span>
+                  <span>Table: {billData.session.tableArea ? tableLabel(billData.session.tableNumber, billData.session.tableArea) : billData.session.tableNumber}</span>
                   <span>PIN: {billData.session.pin}</span>
                 </div>
                 <div className="flex justify-between">

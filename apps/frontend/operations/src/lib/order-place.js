@@ -1,11 +1,13 @@
+import { tableLabel } from './tables';
+
 const TYPE_LABEL = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
 
 /**
- * Where an order goes: "Table 4", "Pickup #23" (counter orders at malls / food courts),
+ * Where an order goes: "Terrace 4" / "Table 4", "Pickup #23" (counter orders at malls / food courts),
  * or the order type.
  */
 export function orderPlaceLabel(order) {
-  if (order?.table?.tableNumber != null) return `Table ${order.table.tableNumber}`;
+  if (order?.table?.tableNumber != null) return tableLabel(order.table);
   if (order?.pickupNumber != null) return `Pickup #${order.pickupNumber}`;
   return TYPE_LABEL[order?.type] || 'No table';
 }

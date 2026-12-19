@@ -5,9 +5,10 @@ import { playNotificationChime } from '@smo/shared/audio';
 import api from '../../lib/api';
 import { apiErrorMessage } from './pos-toasts';
 import { CallCustomer } from '../call-customer';
+import { tableLabel } from '../../lib/tables';
 
 const placeOf = (order) => {
-  if (order?.table?.tableNumber != null) return `Table ${order.table.tableNumber}`;
+  if (order?.table?.tableNumber != null) return tableLabel(order.table);
   if (order?.pickupNumber != null) return `Pickup #${order.pickupNumber}`;
   return 'Takeaway';
 };

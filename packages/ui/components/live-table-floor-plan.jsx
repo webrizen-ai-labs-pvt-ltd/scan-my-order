@@ -30,6 +30,9 @@ import {
   Button
 } from '@smo/ui';
 
+/** A table's name: "Terrace 4" when it has an area, else "Table 4" (same rule as the operations app) */
+const tableName = (t) => (t?.area ? `${t.area} ${t.tableNumber}` : `Table ${t?.tableNumber ?? ''}`);
+
 // Status configurations
 export const TABLE_STATUS_CONFIG = {
   AVAILABLE: {
@@ -293,7 +296,7 @@ const SvgTableElement = ({ table, isSelected, onSelect }) => {
       className="cursor-pointer select-none"
       onClick={() => onSelect(table)}
     >
-      <title>{`Table ${table.tableNumber} · ${cfg.label} (${capacity} seats)`}</title>
+      <title>{`${tableName(table)} · ${cfg.label} (${capacity} seats)`}</title>
 
       {/* Pulsing Alert Radar for WAITER CALL */}
       {isAttention && (
@@ -457,6 +460,7 @@ const formatTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeri
 function tileDetail(tbl) {
   if (tbl.status === 'ATTENTION') return 'Needs a waiter';
   if (tbl.status === 'BILL_REQUESTED') return 'Wants the bill';
+  if (tbl.isPaid && tbl.currentOrder && tbl.status === 'SERVED') return 'Paid · free when they leave';
   if (tbl.currentOrder) {
     const total = Math.round(tbl.currentOrder.totalAmount || 0);
     const amount = total > 0 ? `₹${total.toLocaleString('en-IN')}` : 'Seated';
@@ -478,7 +482,7 @@ const TableTile = ({ table, onSelect }) => {
     <button
       type="button"
       onClick={() => onSelect(table)}
-      aria-label={`Table ${table.tableNumber}, ${cfg.label}`}
+      aria-label={`${tableName(table)}, ${cfg.label}`}
       className={`group relative flex aspect-square sm:aspect-[4/3] min-h-[96px] sm:min-h-[104px] flex-col justify-between rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100 ${free
         ? 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
         : 'border-transparent'}`}
@@ -545,6 +549,9 @@ export const LiveTableFloorPlan = ({
   onOpenPOS,
   onSeatReservation,
   onBookTable,
+  // Guests changed tables / left: (table) => void. Shown for tables with something on them.
+  onMoveBill,
+  onFreeTable,
   // Additional tabs rendered by the host page: [{ id, label, icon, render: () => node }]
   extraViews = [],
   // Which built-in views to offer, in order: 'boxes' | 'floor' | 'schedule' | 'grid'
@@ -819,7 +826,7 @@ export const LiveTableFloorPlan = ({
                         </div>
                         <div>
                           <span className="font-bold text-sm text-zinc-900 dark:text-zinc-100 block group-hover:text-primary transition-colors">
-                            Table {table.tableNumber}
+                            {tableName(table)}
                           </span>
                           <span className="text-[11px] text-zinc-400">
                             Capacity: {table.capacity} seats • {table.shape === 'round' ? 'Round' : 'Rectangular'}
@@ -930,8 +937,8 @@ export const LiveTableFloorPlan = ({
                     }`}
                 >
                   <div className="w-full flex items-center justify-between">
-                    <span className="font-extrabold text-sm text-zinc-900 dark:text-zinc-100">
-                      Table {tbl.tableNumber}
+                    <span className="font-extrabold text-sm text-zinc-900 dark:text-zinc-100 truncate">
+                      {tableName(tbl)}
                     </span>
                     <span className={`w-2.5 h-2.5 rounded-full ${cfg.dotColor} ${tbl.status === 'ATTENTION' ? 'animate-ping' : ''}`} />
                   </div>
@@ -995,7 +1002,7 @@ export const LiveTableFloorPlan = ({
                 <div className="flex-1 min-w-0 pr-6">
                   <div className="flex items-center gap-2 flex-wrap">
                     <DialogTitle className="text-xl font-black text-zinc-900 dark:text-zinc-50">
-                      Table {selectedTable.tableNumber}
+                      {tableName(selectedTable)}
                     </DialogTitle>
                     {selectedTable.activePin && (
                       <span className="text-xs bg-indigo-100 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2.5 py-0.5 rounded-full font-bold">
@@ -1010,7 +1017,7 @@ export const LiveTableFloorPlan = ({
                     </span>
                   </div>
                   <DialogDescription className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                    {selectedTable.area ? `${selectedTable.area} • ` : ''}Capacity: {selectedTable.capacity || 4} chairs • {selectedTable.shape === 'round' ? 'Round table' : 'Rectangular table'} • {TABLE_STATUS_CONFIG[selectedTable.status]?.description}
+                    Capacity: {selectedTable.capacity || 4} chairs • {selectedTable.shape === 'round' ? 'Round table' : 'Rectangular table'} • {TABLE_STATUS_CONFIG[selectedTable.status]?.description}
                   </DialogDescription>
                 </div>
               </div>
@@ -1128,7 +1135,7 @@ export const LiveTableFloorPlan = ({
                 ) : (
                   <div className="p-4 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
                     <Restaurant01Icon size={16} />
-                    <span>No active dining order on Table {selectedTable.tableNumber}. Ready for guests.</span>
+                    <span>No active dining order on {tableName(selectedTable)}. Ready for guests.</span>
                   </div>
                 )}
 
@@ -1208,7 +1215,7 @@ export const LiveTableFloorPlan = ({
                   ) : (
                     <div className="text-center py-4 bg-zinc-50/50 dark:bg-zinc-900/30 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 text-zinc-400 text-xs flex items-center justify-center gap-2">
                       <InformationCircleIcon size={15} />
-                      <span>No reservations scheduled for Table {selectedTable.tableNumber} today. Table is available for walk-ins.</span>
+                      <span>No reservations scheduled for {tableName(selectedTable)} today. Table is available for walk-ins.</span>
                     </div>
                   )}
                 </div>
@@ -1223,7 +1230,32 @@ export const LiveTableFloorPlan = ({
                   Close
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {(selectedTable.currentOrder || selectedTable.activePin) && onMoveBill && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        const tbl = selectedTable;
+                        setSelectedTable(null);
+                        onMoveBill(tbl);
+                      }}
+                    >
+                      Move bill
+                    </Button>
+                  )}
+                  {(selectedTable.currentOrder || selectedTable.activePin || selectedTable.hasWaiterCall) && onFreeTable && (
+                    <Button
+                      variant="outline"
+                      className={selectedTable.isPaid ? 'border-emerald-400 text-emerald-700 dark:text-emerald-400' : ''}
+                      onClick={() => {
+                        const tbl = selectedTable;
+                        setSelectedTable(null);
+                        onFreeTable(tbl);
+                      }}
+                    >
+                      Free table
+                    </Button>
+                  )}
                   {onBookTable && (
                     <Button
                       onClick={() => {

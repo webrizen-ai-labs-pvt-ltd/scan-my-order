@@ -4,6 +4,7 @@ const { broadcastToStore } = require("../orders/sse-service");
 const { sendNotification } = require("../notifications/notification-service");
 const dispatchEngine = require("./waiter-dispatch-engine");
 const { CALL_TYPE_LABELS, callTypeLabel } = require("./call-types");
+const { tableLabel } = require("../../lib/table-label");
 
 // Helper to safely map customer call types to DB enum (WATER, BILL, CALL_WAITER)
 function mapToDbCallType(type) {
@@ -62,7 +63,7 @@ async function createWaiterCall(storeId, input) {
       status: { in: ['PENDING', 'ACKNOWLEDGED'] }
     },
     include: {
-      table: { select: { tableNumber: true } },
+      table: { select: { tableNumber: true, area: true } },
       ...DISPATCH_INCLUDE
     },
     orderBy: { createdAt: 'desc' }
@@ -90,7 +91,7 @@ async function createWaiterCall(storeId, input) {
       status: 'PENDING'
     },
     include: {
-      table: { select: { tableNumber: true } }
+      table: { select: { tableNumber: true, area: true } }
     }
   });
 
@@ -113,7 +114,7 @@ async function createWaiterCall(storeId, input) {
   sendNotification({
     storeId,
     type: 'WAITER_CALL',
-    title: `Table ${tblNumber} Request`,
+    title: `${tableLabel(call.table) || 'Table'} Request`,
     body: `Customer requested: ${callTypeLabel(dbType)}${note ? ` (${note})` : ''}`,
     data: {
       callId: call.id,
@@ -158,7 +159,7 @@ async function getTableCallStatus(storeId, tableIdentifier) {
 
   const table = await prisma.table.findFirst({
     where: whereTable,
-    select: { id: true, tableNumber: true }
+    select: { id: true, tableNumber: true, area: true }
   });
 
   if (!table) return { hasActiveCall: false };
@@ -173,7 +174,7 @@ async function getTableCallStatus(storeId, tableIdentifier) {
     orderBy: { createdAt: 'desc' }
   });
 
-  if (!activeCall) return { hasActiveCall: false, tableNumber: table.tableNumber };
+  if (!activeCall) return { hasActiveCall: false, tableNumber: table.tableNumber, tableArea: table.area ?? null };
 
   const dispatch = dispatchView(activeCall);
 
@@ -182,6 +183,7 @@ async function getTableCallStatus(storeId, tableIdentifier) {
     callId: activeCall.id,
     tableId: table.id,
     tableNumber: table.tableNumber,
+    tableArea: table.area ?? null,
     type: activeCall.type,
     status: activeCall.status,
     createdAt: activeCall.createdAt,
@@ -199,7 +201,7 @@ async function cancelWaiterCall(storeId, callId) {
 
   const call = await prisma.waiterCall.findUnique({
     where: { id: callId },
-    include: { table: { select: { tableNumber: true } } }
+    include: { table: { select: { tableNumber: true, area: true } } }
   });
 
   if (!call || call.storeId !== storeId) {
@@ -230,7 +232,7 @@ async function getActiveCalls(storeId) {
       status: { in: ['PENDING', 'ACKNOWLEDGED'] }
     },
     include: {
-      table: { select: { id: true, tableNumber: true, capacity: true } },
+      table: { select: { id: true, tableNumber: true, area: true, capacity: true } },
       ...DISPATCH_INCLUDE
     },
     orderBy: { createdAt: 'desc' }
@@ -257,7 +259,7 @@ async function acknowledgeCall(storeId, callId, actor) {
 
   const call = await prisma.waiterCall.findUnique({
     where: { id: callId },
-    include: { table: { select: { tableNumber: true } } }
+    include: { table: { select: { tableNumber: true, area: true } } }
   });
 
   if (!call || call.storeId !== storeId) {
@@ -280,7 +282,7 @@ async function acknowledgeCall(storeId, callId, actor) {
   const updatedCall = await prisma.waiterCall.findUnique({
     where: { id: callId },
     include: {
-      table: { select: { tableNumber: true } },
+      table: { select: { tableNumber: true, area: true } },
       resolvedBy: { select: { name: true } }
     }
   });
@@ -318,7 +320,7 @@ async function resolveCall(storeId, callId, actorId) {
   });
   const updatedCall = await prisma.waiterCall.findUnique({
     where: { id: callId },
-    include: { table: { select: { tableNumber: true } } }
+    include: { table: { select: { tableNumber: true, area: true } } }
   });
   if (claim.count === 0) return updatedCall;
 

@@ -102,6 +102,7 @@ async function getTableAnalytics(actor, filters = {}) {
       id: true,
       storeId: true,
       tableNumber: true,
+      area: true,
       capacity: true,
       isActive: true,
       createdAt: true
@@ -312,6 +313,7 @@ async function getTableAnalytics(actor, filters = {}) {
     return {
       id: tbl.id,
       tableNumber: tbl.tableNumber,
+      area: tbl.area ?? null,
       storeId: tbl.storeId,
       storeName: storeMap.get(tbl.storeId) || 'Store',
       capacity,
@@ -428,6 +430,7 @@ async function getTableAnalytics(actor, filters = {}) {
       underutilizedCount,
       topTable: topTable ? {
         tableNumber: topTable.tableNumber,
+        area: topTable.area ?? null,
         storeName: topTable.storeName,
         revenue: topTable.totalRevenue,
         turnoverRate: topTable.turnoverRate

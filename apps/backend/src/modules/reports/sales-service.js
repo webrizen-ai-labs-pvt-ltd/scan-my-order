@@ -287,11 +287,12 @@ async function getSalesBills(actor, query = {}) {
       where: { status: "ISSUED", kind: { in: ["STANDARD", "CORPORATE"] }, OR: [{ orderId: { in: ids } }, ...(sessionIds.length ? [{ tableSessionId: { in: sessionIds } }] : [])] },
       select: { number: true, orderId: true, tableSessionId: true }
     }) : [],
-    ids.length ? prisma.order.findMany({ where: { id: { in: ids } }, select: { id: true, table: { select: { tableNumber: true } } } }) : []
+    ids.length ? prisma.order.findMany({ where: { id: { in: ids } }, select: { id: true, table: { select: { tableNumber: true, area: true } } } }) : []
   ]);
   const invoiceFor = new Map();
   for (const inv of invoices) invoiceFor.set(inv.orderId || inv.tableSessionId, inv.number);
-  const tableFor = new Map(tables.map(t => [t.id, t.table?.tableNumber ?? null]));
+  // Area tables read "Terrace 4"; tables with no area keep the bare number
+  const tableFor = new Map(tables.map(t => [t.id, t.table ? (t.table.area ? `${t.table.area} ${t.table.tableNumber}` : t.table.tableNumber) : null]));
 
   return orders.map(o => {
     const split = paymentSplit(o);

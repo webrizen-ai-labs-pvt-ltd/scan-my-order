@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@smo/ui';
 import { Cancel01Icon, Loading03Icon, Alert02Icon } from 'hugeicons-react';
 import api from '../../lib/api';
+import { tableLabel } from '../../lib/tables';
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const PRESET_REASONS = ['Guests left', 'Table stuck after a mistake', 'Test order', 'End of day reset'];
@@ -76,7 +77,7 @@ export const ReleaseTablesDialog = ({ storeId, tables, initialIds, onClose, onDo
                 {tables.map(t => (
                   <label key={t.id} className="flex items-center gap-3 px-3 py-2 text-sm cursor-pointer">
                     <input type="checkbox" className="size-4 accent-amber-500" checked={picked.has(t.id)} onChange={() => toggle(t.id)} />
-                    <span className="flex-1 font-semibold text-zinc-900 dark:text-zinc-100">Table {t.tableNumber}</span>
+                    <span className="flex-1 font-semibold text-zinc-900 dark:text-zinc-100">{tableLabel(t)}</span>
                     {t.unpaidTotal > 0
                       ? <span className="text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">{rupees(t.unpaidTotal)} unpaid</span>
                       : <span className="text-xs text-zinc-500">Nothing unpaid</span>}

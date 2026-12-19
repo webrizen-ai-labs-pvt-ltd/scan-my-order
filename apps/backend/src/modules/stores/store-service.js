@@ -333,6 +333,14 @@ async function updateStore(actor, storeId, input) {
     if (!["CLASSIC", "MODERN"].includes(input.posLayout)) throw createHttpError(400, "posLayout must be CLASSIC or MODERN");
     contactExtras.posLayout = input.posLayout;
   }
+  // Kitchen timer: minutes until a cooking order turns Ready by itself (0 = off)
+  if (input.autoReadyMinutes !== undefined) {
+    const minutes = Number(input.autoReadyMinutes);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 120) {
+      throw createHttpError(400, "Auto-ready time must be a whole number of minutes from 0 (off) to 120");
+    }
+    contactExtras.autoReadyMinutes = minutes;
+  }
   // Print stations (kitchen, bar, counter...): which kitchen tickets each device prints
   if (input.printStations !== undefined) {
     contactExtras.printStations = await cleanPrintStations(prisma, storeId, input.printStations);
@@ -524,11 +532,8 @@ async function getStoreFloorStatus(actor, storeId) {
     orderBy: { tableNumber: 'asc' },
     include: {
       orders: {
-        where: {
-          status: {
-            in: ['DRAFT', 'PENDING_PAYMENT', 'PENDING_VERIFICATION', 'PROCESSING', 'READY', 'SERVED']
-          }
-        },
+        // Only orders that still hold the table: its bill is open, or they were never paid
+        where: require('../tables/table-service').ENGAGING_ORDERS,
         orderBy: { createdAt: 'desc' },
         take: 1,
         include: {
@@ -560,9 +565,18 @@ async function getStoreFloorStatus(actor, storeId) {
     }
   });
 
+  // Money still owed per table: a seated table with nothing owed can be freed
+  const unpaidRows = await prisma.order.groupBy({
+    by: ['tableId'],
+    where: { storeId, tableId: { not: null }, paidAt: null, status: { in: ['PENDING_VERIFICATION', 'PENDING_PAYMENT', 'PROCESSING', 'READY', 'SERVED'] } },
+    _sum: { totalAmount: true }
+  });
+  const unpaidByTable = new Map(unpaidRows.map(r => [r.tableId, r._sum.totalAmount || 0]));
+
   const tables = rawTables.map((tbl) => {
     const activeOrder = tbl.orders[0] || null;
     const activeSession = tbl.sessions?.[0] || null;
+    const unpaidTotal = unpaidByTable.get(tbl.id) || 0;
     const activeCalls = tbl.waiterCalls || [];
     const hasWaiterCall = activeCalls.length > 0;
     const billCall = activeCalls.find(c => c.type === 'BILL');
@@ -586,7 +600,8 @@ async function getStoreFloorStatus(actor, storeId) {
       new Date(currentOrNextReservation.endsAt).getTime() >= now.getTime();
 
     let status = 'AVAILABLE';
-    if (billCall) {
+    // A "bring the bill" call on a bill that's already paid is stale; it doesn't hold the table
+    if (billCall && unpaidTotal > 0) {
       status = 'BILL_REQUESTED';
     } else if (hasWaiterCall) {
       status = 'ATTENTION';
@@ -613,6 +628,9 @@ async function getStoreFloorStatus(actor, storeId) {
       status,
       activePin: activeSession?.pin || null,
       activeSessionId: activeSession?.id || null,
+      unpaidTotal,
+      // Guests still seated but the bill is paid: show it, so staff free the table
+      isPaid: Boolean(activeSession || activeOrder) && unpaidTotal === 0,
       activeReservation: isReservedNow ? currentOrNextReservation : null,
       nextReservation: currentOrNextReservation,
       upcomingReservations: allTodayReservations,

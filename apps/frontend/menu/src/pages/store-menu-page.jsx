@@ -25,7 +25,6 @@ import {
   UserGroupIcon,
   Search01Icon,
   ArrowRight01Icon,
-  Tag01Icon,
   HotelBellIcon,
   Coins01Icon,
   GiftIcon,
@@ -40,6 +39,8 @@ import { useWaiterCall } from '../hooks/use-waiter-call';
 import { CustomerWalletModal } from '../components/customer-wallet-modal';
 import { ItemVideoSheet } from '../components/item-video-sheet';
 import { UpiPaySheet } from '../components/upi-pay-sheet';
+import { PromoOffers } from '../components/promo-offers';
+import { tableLabel } from '../lib/table-label';
 
 // ─── Dietary Badge (FSSAI-style, refined) ────────────────────────────────────
 const DietaryBadge = ({ type, size = 'sm' }) => {
@@ -247,11 +248,8 @@ export const StoreMenuPage = () => {
   const [activeCategory, setActiveCategory] = useState('');
   const [toast, setToast] = useState(null);
 
-  // Promo Code State
-  const [promoCodeInput, setPromoCodeInput] = useState('');
+  // Promo Code State (the offer list and typed code live in PromoOffers)
   const [appliedPromo, setAppliedPromo] = useState(null);
-  const [validatingPromo, setValidatingPromo] = useState(false);
-  const [showPromoSection, setShowPromoSection] = useState(false);
 
   // Cart Store
   const { items, setStoreId, addItem, updateQuantity, getTotalPrice, getTotalItems, clearCart } = useCartStore();
@@ -306,6 +304,8 @@ export const StoreMenuPage = () => {
     const num = parseInt(tableNumber, 10);
     return store.tables.find(t => t.tableNumber === num) || null;
   }, [store?.tables, tableNumber]);
+  // "Terrace 4", or "Table 4" when the table has no area
+  const tableName = tableLabel(tableNumber, resolvedTable?.area);
 
   // Waiter call for this table (shared by the corner waiter, the header bell and the call sheet)
   const waiterCall = useWaiterCall({ storeId: store?.id, tableNumber, tableId: resolvedTable?.id, watching: showCallWaiter });
@@ -360,7 +360,7 @@ export const StoreMenuPage = () => {
         const tableNumInt = parseInt(tableNumber, 10);
         const isValidTable = resolvedStore.tables?.some(t => t.tableNumber === tableNumInt);
         if (!isValidTable) {
-          showToast(`Table ${tableNumber} is invalid or inactive. Removing from session.`, 'error');
+          showToast(`${tableLabel(tableNumber, resolvedStore.tables?.find(t => t.tableNumber === tableNumInt)?.area)} is invalid or inactive. Removing from session.`, 'error');
           searchParams.delete('table');
           setSearchParams(searchParams);
         } else {
@@ -609,7 +609,7 @@ export const StoreMenuPage = () => {
           },
           prefill: isCounter
             ? { name: guestName.trim() || undefined, contact: checkIndianMobile(guestPhone).phone || undefined }
-            : { name: `Table ${tableNumber}` },
+            : { name: tableName },
           theme: { color: store.tenant?.brandColor || '#059669' },
         };
         const rzp = new window.Razorpay(options);
@@ -694,7 +694,7 @@ export const StoreMenuPage = () => {
         setSessionPinBanner(sessionPin);
         setTableSessionInfo(prev => ({ ...prev, hasActiveSession: true, isJoined: true, tableSessionId }));
         setShowPinModal(false);
-        showToast(`Joined Table ${tableNumber} session!`, 'success');
+        showToast(`Joined ${tableName}!`, 'success');
 
         // If checkout is open and user was placing an order, submit it immediately
         if (items.length > 0 && isCheckoutOpen) {
@@ -734,25 +734,25 @@ export const StoreMenuPage = () => {
     }
   };
 
-  const handleApplyPromo = async () => {
-    if (!promoCodeInput.trim()) return;
-    setValidatingPromo(true);
+  /** Checks a code with the server and puts it on the cart. Resolves true when it worked. */
+  const handleApplyPromo = async (code) => {
+    const clean = String(code || '').trim();
+    if (!clean) return false;
     try {
-      const res = await api.post(`/public/stores/${store.id}/validate-promo`, { code: promoCodeInput.trim(), subTotal: getTotalPrice() });
+      const res = await api.post(`/public/stores/${store.id}/validate-promo`, { code: clean, subTotal: getTotalPrice() });
       setAppliedPromo(res.data.data);
-      showToast('Promo code applied successfully!', 'success');
+      showToast(`${res.data.data.code} applied!`, 'success');
+      return true;
     } catch (err) {
       setAppliedPromo(null);
       const errorMsg = getErrorMessage(err, 'Invalid promo code');
       showToast(errorMsg, 'error');
-    } finally {
-      setValidatingPromo(false);
+      return false;
     }
   };
 
   const handleRemovePromo = () => {
     setAppliedPromo(null);
-    setPromoCodeInput('');
   };
 
   const brandColorHex = store?.tenant?.brandColor || '#059669';
@@ -917,12 +917,12 @@ export const StoreMenuPage = () => {
                   title="Active session. Click to enter PIN"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-ping" />
-                  T{tableNumber} • Enter PIN
+                  {tableName} • Enter PIN
                 </button>
               ) : (
                 <div className="inline-flex h-7 items-center gap-1 rounded-l-full border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                  T{tableNumber}
+                  {tableName}
                   {activeTablePin && (
                     <span className="ml-1 text-emerald-600/90 dark:text-emerald-400">• PIN {activeTablePin}</span>
                   )}
@@ -1011,7 +1011,7 @@ export const StoreMenuPage = () => {
                   <UserGroupIcon size={16} />
                 </div>
                 <div>
-                  <p className="font-bold">Table {tableNumber} PIN: {sessionPinBanner}</p>
+                  <p className="font-bold">{tableName} PIN: {sessionPinBanner}</p>
                   <p className="text-[10px] opacity-75">Share with companions to add dishes</p>
                 </div>
               </div>
@@ -1029,7 +1029,7 @@ export const StoreMenuPage = () => {
                   <UserGroupIcon size={16} />
                 </div>
                 <div>
-                  <p className="font-bold">Active Table {tableNumber} Session</p>
+                  <p className="font-bold">{tableName} · table open</p>
                   <p className="text-[10px] opacity-80">Tap to enter 4-digit PIN to join this table</p>
                 </div>
               </div>
@@ -1253,7 +1253,7 @@ export const StoreMenuPage = () => {
                   <h2 className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">Your Order</h2>
                   {tableNumber && (
                     <p className="text-xs text-zinc-400">
-                      Table {tableNumber} • {items.length} {items.length === 1 ? 'item' : 'items'}
+                      {tableName} • {items.length} {items.length === 1 ? 'item' : 'items'}
                     </p>
                   )}
                   {isCounter && (
@@ -1447,53 +1447,16 @@ export const StoreMenuPage = () => {
                     )}
                   </div>
                 )}
-                {/* Promo Code (collapsible) */}
-                <div>
-                  {!appliedPromo ? (
-                    <>
-                      {!showPromoSection ? (
-                        <button
-                          onClick={() => setShowPromoSection(true)}
-                          className="flex w-full items-center gap-2 rounded-xl border border-dashed border-zinc-300 bg-white px-3 py-2.5 text-xs font-medium text-zinc-500 transition hover:border-zinc-400 hover:text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:border-zinc-600 dark:hover:text-zinc-300"
-                        >
-                          <Tag01Icon size={14} />
-                          Apply promo code
-                        </button>
-                      ) : (
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            placeholder="Enter code"
-                            value={promoCodeInput}
-                            autoFocus
-                            onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-                            className="h-10 flex-1 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-semibold uppercase focus:outline-none focus:ring-1 focus:ring-zinc-300 placeholder:normal-case placeholder:font-normal dark:border-zinc-700 dark:bg-zinc-800"
-                          />
-                          <button
-                            onClick={handleApplyPromo}
-                            disabled={validatingPromo || !promoCodeInput}
-                            className="h-10 rounded-xl bg-zinc-900 px-5 text-xs font-bold text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
-                          >
-                            {validatingPromo ? '...' : 'Apply'}
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 dark:border-emerald-900/40 dark:bg-emerald-950/30">
-                      <div className="flex items-center gap-2">
-                        <CheckmarkCircle02Icon size={16} className="text-emerald-600" />
-                        <div>
-                          <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">{appliedPromo.code}</p>
-                          <p className="text-[10px] text-emerald-600/70 dark:text-emerald-500/60">Saving ₹{discountAmount}</p>
-                        </div>
-                      </div>
-                      <button onClick={handleRemovePromo} className="p-1 text-emerald-500 hover:text-emerald-700">
-                        <Cancel01Icon size={14} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {/* Promo codes: offers list + type a code */}
+                <PromoOffers
+                  storeId={store.id}
+                  subTotal={subTotal}
+                  appliedPromo={appliedPromo}
+                  discountAmount={discountAmount}
+                  onApply={handleApplyPromo}
+                  onRemove={handleRemovePromo}
+                  onNotice={showToast}
+                />
 
                 {/* Bill Summary */}
                 <div className="space-y-1.5 rounded-xl border border-zinc-200 bg-white p-3 text-sm dark:border-zinc-800 dark:bg-zinc-900">
@@ -1724,7 +1687,7 @@ export const StoreMenuPage = () => {
             <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400">
               <UserGroupIcon size={26} />
             </div>
-            <SheetTitle className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">Table {tableNumber} PIN</SheetTitle>
+            <SheetTitle className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">{tableName} PIN</SheetTitle>
             <p className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
               An active session exists on this table. Enter the 4-digit PIN to join and order.
             </p>
@@ -1790,6 +1753,7 @@ export const StoreMenuPage = () => {
             open={showCallWaiter}
             onClose={() => setShowCallWaiter(false)}
             tableNumber={tableNumber}
+            tableArea={resolvedTable?.area}
             accentColor={brandColorHex}
             call={waiterCall}
           />
@@ -1799,6 +1763,7 @@ export const StoreMenuPage = () => {
         <LiveOrders
           storeId={store.id}
           tableNumber={tableNumber}
+          tableArea={resolvedTable?.area}
           refreshKey={ordersVersion}
           placement={getTotalItems() > 0 ? 'aboveCart' : tableNumber ? 'besideWaiter' : 'bottom'}
           activeSessionId={tableSessionInfo?.tableSessionId || localStorage.getItem(`smo_table_session_${store.id}_${tableNumber}`)}

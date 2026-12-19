@@ -21,6 +21,7 @@ import { GuestUpiConfirmations } from '../../components/pos/guest-upi-confirmati
 import { OrderApprovals } from '../../components/pos/order-approvals';
 import { playNotificationChime } from '@smo/shared/audio';
 import { useStoreSound } from '../../hooks/use-store-sound';
+import { tableLabel } from '../../lib/tables';
 
 // Who confirms guests' UPI payments to the store's own ID (the API enforces the same)
 const GUEST_UPI_CONFIRM_ROLES = ['CASHIER', 'STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
@@ -134,7 +135,7 @@ export const PosLayout = () => {
   useEffect(() => subscribe((msg) => {
     if (msg.type !== 'ORDER_ITEMS_REJECTED') return;
     const e = msg.data || {};
-    const where = e.tableNumber ? `Table ${e.tableNumber}` : `Order #${String(e.orderId || '').slice(-6).toUpperCase()}`;
+    const where = e.tableNumber ? tableLabel({ tableNumber: e.tableNumber, area: e.tableArea }) : `Order #${String(e.orderId || '').slice(-6).toUpperCase()}`;
     const money = e.refundDue > 0 ? ` Refund due ₹${e.refundDue}.` : e.wholeOrder ? ' Order cancelled.' : ' Bill updated.';
     playNotificationChime({ haptic: true }).catch(() => {});
     toast(`Kitchen: ${where} — ${(e.items || []).join(', ')} not available (${e.reason}).${money} Please inform the guest.`, 'error');
@@ -143,7 +144,7 @@ export const PosLayout = () => {
   /* Kitchen timing notices */
   useEffect(() => subscribe((msg) => {
     const e = msg.data || {};
-    const where = e.tableNumber ? `Table ${e.tableNumber}` : `Order #${String(e.orderId || '').slice(-6).toUpperCase()}`;
+    const where = e.tableNumber ? tableLabel({ tableNumber: e.tableNumber, area: e.tableArea }) : `Order #${String(e.orderId || '').slice(-6).toUpperCase()}`;
     if (msg.type === 'ORDER_RECALLED') toast(`Kitchen recalled ${where} — don't serve it yet`, 'error');
     if (msg.type === 'ORDER_DELAYED') toast(`${where}: kitchen running ${e.minutes} min late (guest notified)`, 'info');
   }), [subscribe, toast]);

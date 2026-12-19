@@ -20,6 +20,13 @@ import { CancelOrderDialog } from '../components/pos/cancel-order-dialog';
 import { CallCustomer } from '../components/call-customer';
 import { initAudioUnlock, playNotificationChime } from '@smo/shared/audio';
 import { useStoreSound } from '../hooks/use-store-sound';
+import { friendlyStatusError } from '../lib/order-flow';
+import { tableLabel } from '../lib/tables';
+import { orderPlaceLabel } from '../lib/order-place';
+
+/** Where a live event happened: "Terrace 4" / "Table 4" (events carry a table, or tableNumber + tableArea) */
+const eventPlace = (d) => (d?.table ? tableLabel(d.table)
+  : d?.tableNumber != null ? tableLabel({ tableNumber: d.tableNumber, area: d.tableArea }) : 'Table –');
 
 const playChime = () => {
   playNotificationChime({ haptic: true });
@@ -247,23 +254,23 @@ export const WaiterTasks = () => {
 
         if (data.type === 'ORDER_READY') {
           playChime();
-          showToast(`Table ${data.data?.table?.tableNumber || ''}: order ready`, 'success');
+          showToast(`${orderPlaceLabel(data.data)}: order ready`, 'success');
         } else if (data.type === 'ORDER_ITEM_READY' && data.data?.ready) {
           playChime();
-          showToast(`Table ${data.data.tableNumber ?? '–'}: ${data.data.label} ready to serve`, 'success');
+          showToast(`${eventPlace(data.data)}: ${data.data.label} ready to serve`, 'success');
         } else if (data.type === 'ORDER_RECALLED') {
           playChime();
-          showToast(`Table ${data.data?.tableNumber ?? '–'}: kitchen recalled the order — don't serve yet`, 'error');
+          showToast(`${eventPlace(data.data)}: kitchen recalled the order — don't serve yet`, 'error');
         } else if (data.type === 'ORDER_DELAYED') {
-          showToast(`Table ${data.data?.tableNumber ?? '–'}: kitchen running ${data.data?.minutes} min late (guest notified)`, 'info');
+          showToast(`${eventPlace(data.data)}: kitchen running ${data.data?.minutes} min late (guest notified)`, 'info');
         } else if (data.type === 'ORDER_ITEMS_REJECTED') {
           // Kitchen can't make something: the waiter must tell the guest
           const e = data.data || {};
           playChime();
-          showToast(`Table ${e.tableNumber ?? '–'}: kitchen can't make ${(e.items || []).join(', ')} (${e.reason}). Please inform the guest.`, 'error');
+          showToast(`${eventPlace(e)}: kitchen can't make ${(e.items || []).join(', ')} (${e.reason}). Please inform the guest.`, 'error');
         } else if (data.type === 'ORDER_PENDING_VERIFICATION') {
           playChime();
-          showToast(`Table ${data.data?.table?.tableNumber || ''}: new order`, 'info');
+          showToast(`${orderPlaceLabel(data.data)}: new order`, 'info');
         }
 
       }
@@ -283,7 +290,7 @@ export const WaiterTasks = () => {
           const assignedId = data.data?.assignedWaiterId || data.data?.dispatch?.assignedWaiterId;
           if (assignedId === user?.id) {
             playChime();
-            showToast(`Table ${data.data?.tableNumber || ''} needs you`, 'info');
+            showToast(`${eventPlace(data.data)} needs you`, 'info');
           }
         } else if (data.type === 'WAITER_CALL_ESCALATED_MANAGER') {
           if (['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER'].includes(user?.role)) {
@@ -319,7 +326,7 @@ export const WaiterTasks = () => {
       if (status === 'SETTLED' && paymentOrder?.id === orderId) setPaymentOrder(null);
     } catch (err) {
       console.error(err);
-      const errorMessage = err.response?.data?.message || 'Failed to update order';
+      const errorMessage = friendlyStatusError(err, 'Failed to update order');
       setError(errorMessage);
       showToast(errorMessage, 'error');
     } finally {
@@ -436,7 +443,7 @@ export const WaiterTasks = () => {
       <PaymentCollectorSheet
         open={Boolean(paymentOrder)}
         title="Collect payment"
-        subtitle={paymentOrder?.table ? `Table ${paymentOrder.table.tableNumber}` : 'Takeaway'}
+        subtitle={paymentOrder?.table ? tableLabel(paymentOrder.table) : 'Takeaway'}
         storeId={selectedStoreId}
         orderId={paymentOrder?.tableSessionId ? undefined : paymentOrder?.id}
         tableSessionId={paymentOrder?.tableSessionId || undefined}
@@ -629,7 +636,7 @@ export const WaiterTasks = () => {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                      T{call.table?.tableNumber || '—'} · {label}
+                      {call.table ? tableLabel(call.table, { short: true }) : 'T—'} · {label}
                     </div>
                     {call.note && <div className="truncate text-xs italic text-zinc-500" title={call.note}>“{call.note}”</div>}
                     <div className="text-xs text-zinc-400">
@@ -659,7 +666,7 @@ export const WaiterTasks = () => {
                   <CardContent className="p-4">
                     <div className="mb-3 flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">Table {order.table?.tableNumber || 'N/A'}</span>
+                        <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">{order.table ? tableLabel(order.table) : orderPlaceLabel(order)}</span>
                         <span className="text-xs text-zinc-400">{Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 60000)}m ago</span>
                         <CallCustomer phone={order.customerPhone} name={order.customerName} compact />
                       </div>
@@ -704,7 +711,7 @@ export const WaiterTasks = () => {
                   <CardContent className="p-4">
                     <div className="mb-3 flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">Table {order.table?.tableNumber || 'N/A'}</span>
+                        <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">{order.table ? tableLabel(order.table) : orderPlaceLabel(order)}</span>
                         <CallCustomer phone={order.customerPhone} name={order.customerName} compact />
                         {order.paymentModel === 'PREPAID' ? (
                           <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
@@ -768,7 +775,7 @@ export const WaiterTasks = () => {
                     <CardContent className="p-4">
                       <div className="mb-3 flex items-center justify-between">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">Table {group.table?.tableNumber || 'N/A'}</span>
+                          <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">{group.table ? tableLabel(group.table) : 'Table N/A'}</span>
                           <CallCustomer phone={group.orders?.find(o => o.customerPhone)?.customerPhone} name={group.orders?.find(o => o.customerPhone)?.customerName} compact />
                           {group.tableSession?.pin && (
                             <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${BRAND_SOFT} ${BRAND_TEXT}`}>PIN {group.tableSession.pin}</span>

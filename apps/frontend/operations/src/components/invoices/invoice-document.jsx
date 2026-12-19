@@ -1,5 +1,8 @@
 import React from 'react';
 
+
+/** After "Table:": "Terrace 4" for a table in an area, else just the number */
+const tableText = (s) => (s.tableArea ? `${s.tableArea} ${s.tableNumber}` : s.tableNumber);
 // Inline styles on purpose: the invoice is printed by copying its HTML into a blank frame.
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const S = {
@@ -67,7 +70,7 @@ export const InvoiceDocument = React.forwardRef(({ invoice }, ref) => {
         <div style={S.box}>
           <div style={S.label}>Details</div>
           {s.placeOfSupply && <div>Place of supply: {s.placeOfSupply.name} ({s.placeOfSupply.code})</div>}
-          {s.tableNumber != null && <div>Table: {s.tableNumber}</div>}
+          {s.tableNumber != null && <div>Table: {tableText(s)}</div>}
           {b?.poNumber && <div>PO / Ref: {b.poNumber}</div>}
           {b?.costCenter && <div>Cost centre: {b.costCenter}</div>}
           {b?.guests && <div>Guests: {b.guests}</div>}
@@ -166,7 +169,7 @@ export const InvoiceReceipt = React.forwardRef(({ invoice }, ref) => {
         <div>No: <span className="font-bold" style={{ fontWeight: 'bold' }}>{invoice.number}</span></div>
         <div>{when}</div>
         {invoice.relatedNumber && <div>{isCreditNote ? 'Against' : 'Replaces'} {invoice.relatedNumber}</div>}
-        {s.tableNumber != null && <div className="font-bold" style={{ fontWeight: 'bold' }}>Table: {s.tableNumber}</div>}
+        {s.tableNumber != null && <div className="font-bold" style={{ fontWeight: 'bold' }}>Table: {tableText(s)}</div>}
         {invoice.status === 'CANCELLED' && <div className="font-bold" style={{ fontWeight: 'bold' }}>*** CANCELLED ***</div>}
       </div>
 

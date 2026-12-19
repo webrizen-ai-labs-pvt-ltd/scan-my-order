@@ -6,6 +6,7 @@ const { broadcastToStore, broadcastToCustomer } = require("../orders/sse-service
 const { invalidateTablesCache } = require("../../lib/cache");
 const { buildUpiIntent, UPI_ID_PATTERN } = require("@smo/shared/pricing");
 const { cleanPhone, cleanEmail } = require("../../lib/contact");
+const { tableLabel } = require("../../lib/table-label");
 const {
   getQrCodesStatus,
   getTenantRazorpay,
@@ -137,6 +138,7 @@ async function loadTarget(prisma, storeId, ref) {
       storeId,
       label: `Order #${shortRef(order.id)}`,
       tableNumber: order.table?.tableNumber ?? null,
+      tableArea: order.table?.area ?? null,
       totalAmount: order.totalAmount,
       isSettled: order.status === "SETTLED" || Boolean(order.paidAt),
       isCancelled: order.status === "CANCELLED",
@@ -171,8 +173,9 @@ async function loadTarget(prisma, storeId, ref) {
       kind: "TABLE_SESSION",
       id: session.id,
       storeId,
-      label: `Table ${session.table?.tableNumber ?? ""} bill`,
+      label: `${tableLabel(session.table) || "Table"} bill`,
       tableNumber: session.table?.tableNumber ?? null,
+      tableArea: session.table?.area ?? null,
       totalAmount,
       isSettled,
       isCancelled: session.status === "CANCELLED",
@@ -195,6 +198,7 @@ function summarize(target) {
     id: target.id,
     label: target.label,
     tableNumber: target.tableNumber,
+    tableArea: target.tableArea ?? null,
     totalAmount: target.totalAmount,
     paidAmount,
     pendingAmount,
@@ -273,6 +277,23 @@ async function markOrderPaid(storeId, order, tender) {
 }
 
 /**
+ * After one order at a table is paid: if nothing on that table is left unpaid, its "bring the bill" call is done.
+ */
+async function closeBillCallIfAllPaid(storeId, orderId) {
+  try {
+    const prisma = getPrismaClient();
+    const order = await prisma.order.findUnique({ where: { id: orderId }, select: { tableId: true } });
+    if (!order?.tableId) return;
+    const stillUnpaid = await prisma.order.count({
+      where: { storeId, tableId: order.tableId, paidAt: null, status: { in: ["PENDING_VERIFICATION", "PENDING_PAYMENT", "PROCESSING", "READY", "SERVED"] } }
+    });
+    if (stillUnpaid === 0) await require("../tables/table-service").closeTableCalls(storeId, order.tableId, ["BILL"]);
+  } catch (err) {
+    console.error("[Payments] closing bill call:", err.message);
+  }
+}
+
+/**
  * Settles the order/session once PAID payments cover the total. Safe to call repeatedly.
  */
 async function applySettlement(storeId, ref) {
@@ -319,6 +340,7 @@ async function applySettlement(storeId, ref) {
 
   if (target.kind === "ORDER") {
     await markOrderPaid(storeId, target.orders[0], { paymentMethod, cashAmount, onlineAmount, duesAmount });
+    await closeBillCallIfAllPaid(storeId, target.id);
   } else {
     const cashShares = allocate(cashAmount, target.orders);
     const onlineShares = allocate(onlineAmount, target.orders);
@@ -338,6 +360,9 @@ async function applySettlement(storeId, ref) {
       include: { table: true }
     });
     broadcastToStore(storeId, "TABLE_SESSION_SETTLED", { tableSessionId: session.id, tableId: session.tableId });
+    // The bill is paid: the guest's "bring the bill" call is done
+    await require("../tables/table-service").closeTableCalls(storeId, session.tableId, ["BILL"])
+      .catch(err => console.error("[Payments] closing bill call:", err.message));
     invalidateTablesCache(storeId);
 
     try {
@@ -672,7 +697,8 @@ async function createPayment(actor, storeId, input = {}) {
     channel,
     amount
   };
-  const note = target.tableNumber ? `${store.name} T${target.tableNumber} ${target.label}` : `${store.name} ${target.label}`;
+  // Short and ASCII (UPI notes are capped): "T4 bill", not the area name the label carries
+  const note = target.tableNumber ? `${store.name} T${target.tableNumber} ${target.kind === "TABLE_SESSION" ? "bill" : target.label}` : `${store.name} ${target.label}`;
 
   let payment;
   if (channel === "CASH") {
@@ -887,7 +913,7 @@ async function createGuestUpiPayment(order) {
 
 // Owners often run the till themselves, so they are told too
 const GUEST_UPI_NOTIFY_ROLES = ["CASHIER", "STORE_MANAGER", "TENANT_ADMIN"];
-const guestUpiPlace = (order) => (order.table?.tableNumber != null ? `Table ${order.table.tableNumber}`
+const guestUpiPlace = (order) => (order.table?.tableNumber != null ? tableLabel(order.table)
   : order.pickupNumber != null ? `Pickup #${order.pickupNumber}`
   : `Order #${shortRef(order.id)}`);
 
@@ -914,7 +940,7 @@ const UPI_REFERENCE = /^\d{12}$/;
  */
 async function claimGuestUpiPayment(storeId, orderId, guest, input = {}) {
   const prisma = getPrismaClient();
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, storeId: true, sessionId: true, customerId: true, table: { select: { tableNumber: true } }, pickupNumber: true } });
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, storeId: true, sessionId: true, customerId: true, table: { select: { tableNumber: true, area: true } }, pickupNumber: true } });
   const owns = order && order.storeId === storeId
     && ((guest.sessionId && order.sessionId === guest.sessionId) || (guest.customerId && order.customerId === guest.customerId));
   if (!owns) throw createHttpError(404, "Order not found");
@@ -970,7 +996,7 @@ async function listGuestUpiPayments(actor, storeId) {
     take: 50,
     include: {
       order: {
-        select: { id: true, status: true, pickupNumber: true, customerName: true, customerPhone: true, table: { select: { tableNumber: true } } }
+        select: { id: true, status: true, pickupNumber: true, customerName: true, customerPhone: true, table: { select: { tableNumber: true, area: true } } }
       }
     }
   });

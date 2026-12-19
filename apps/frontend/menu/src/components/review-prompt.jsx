@@ -3,6 +3,7 @@ import { Sheet, SheetContent, SheetTitle } from '@smo/ui';
 import api from '../lib/api';
 import { getSessionId } from '../lib/session';
 import { ReviewForm, ReviewThanks, StarRow } from './review-form';
+import { tableLabel } from '../lib/table-label';
 
 const laterKey = (storeId) => `smo_review_later_${storeId}`;
 const visitKey = (orderIds) => [...orderIds].sort().join(',');
@@ -79,7 +80,7 @@ export const ReviewPrompt = ({ storeId, storeName }) => {
           ) : (
             <ReviewForm
               Title={SheetTitle}
-              subheading={pending.tableNumber ? `Table ${pending.tableNumber} at ${place}` : place}
+              subheading={pending.tableNumber ? `${tableLabel(pending.tableNumber, pending.tableArea)} at ${place}` : place}
               dishes={pending.dishes}
               send={async (payload) => (await api.post(`/public/stores/${storeId}/reviews`, { sessionId: getSessionId(), ...payload })).data.data}
               onDone={(result, rating) => setDone({ rating, googleReviewUrl: result?.googleReviewUrl || null })}

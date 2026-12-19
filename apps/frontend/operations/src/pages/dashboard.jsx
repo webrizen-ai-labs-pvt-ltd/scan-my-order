@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { MoveBillDialog, FreeTableDialog } from '../components/tables/table-bill-actions';
+import { tableLabel } from '../lib/tables';
 import api from '../lib/api';
 import { subscribeStore } from '../lib/live-stream';
 import {
@@ -74,6 +76,8 @@ export const Dashboard = () => {
 
   const [stores, setStores] = useState([]);
   const [selectedStoreId, setSelectedStoreId] = useState(user?.storeId || user?.store?.id || null);
+  const [moving, setMoving] = useState(null); // table whose bill is moving
+  const [freeing, setFreeing] = useState(null); // table being freed
   const [floorStatus, setFloorStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [connectionStatus, setConnectionStatus] = useState('connecting');
@@ -328,6 +332,29 @@ export const Dashboard = () => {
           }
         }}
         views={['boxes', 'schedule']}
+        onMoveBill={setMoving}
+        onFreeTable={(t) => setFreeing({ ...t, unpaidTotal: t.unpaidTotal || 0 })}
+      />
+
+      <MoveBillDialog
+        storeId={selectedStoreId}
+        fromTable={moving}
+        tables={(floorStatus?.tables || []).map(t => ({ ...t, isOccupied: t.status !== 'AVAILABLE' && t.status !== 'RESERVED' }))}
+        onClose={() => setMoving(null)}
+        onMoved={(r) => {
+          setToast({ message: r.mode === 'JOINED' ? `Bills joined on ${tableLabel(r.to)}` : `Bill moved from ${tableLabel(r.from)} to ${tableLabel(r.to)}`, type: 'success' });
+          fetchFloorStatus(selectedStoreId, true);
+        }}
+      />
+      <FreeTableDialog
+        storeId={selectedStoreId}
+        table={freeing}
+        role={user?.role}
+        onClose={() => setFreeing(null)}
+        onFreed={() => {
+          setToast({ message: `${tableLabel(freeing)} is free`, type: 'success' });
+          fetchFloorStatus(selectedStoreId, true);
+        }}
       />
     </div>
   );

@@ -36,6 +36,7 @@ import {
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { tableLabel } from '../lib/tables';
 
 const TIER_CONFIG = {
   TOP_EARNER: {
@@ -197,6 +198,7 @@ export const TableAnalytics = () => {
           const query = searchQuery.toLowerCase().trim();
           const matchNumber =
             `table ${table.tableNumber}`.toLowerCase().includes(query) ||
+            tableLabel(table).toLowerCase().includes(query) ||
             `${table.tableNumber}`.includes(query);
           const matchStore = (table.storeName || '')
             .toLowerCase()
@@ -294,6 +296,7 @@ export const TableAnalytics = () => {
 
       const tableRows = filteredTables.map((t) => ({
         'Table #': t.tableNumber,
+        Area: t.area || '',
         Store: t.storeName,
         'Capacity (Seats)': t.capacity,
         'Performance Tier':
@@ -379,7 +382,7 @@ export const TableAnalytics = () => {
         {
           Metric: 'Top Performing Table',
           Value: summary.topTable
-            ? `Table ${summary.topTable.tableNumber} (${summary.topTable.storeName}) - ₹${(
+            ? `${tableLabel(summary.topTable)} (${summary.topTable.storeName}) - ₹${(
                 summary.topTable.revenue || 0
               ).toLocaleString('en-IN')}`
             : 'N/A',
@@ -504,7 +507,7 @@ export const TableAnalytics = () => {
       });
 
       const tableData = filteredTables.map((t) => [
-        `T-${t.tableNumber}`,
+        tableLabel(t, { short: true }),
         t.storeName,
         `${t.capacity} seats`,
         TIER_CONFIG[t.performanceTier]?.label || t.performanceTier,
@@ -842,7 +845,7 @@ export const TableAnalytics = () => {
               {analytics.summary.topTable ? (
                 <>
                   <div className="mt-3 truncate text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
-                    Table {analytics.summary.topTable.tableNumber}
+                    {tableLabel(analytics.summary.topTable)}
                   </div>
                   <div className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
                     {analytics.summary.topTable.storeName} · ₹
@@ -1185,7 +1188,7 @@ export const TableAnalytics = () => {
                         </div>
                         <div className="min-w-0">
                           <div className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                            Table {t.tableNumber}
+                            {tableLabel(t)}
                           </div>
                           <div className="truncate text-[10px] text-zinc-500 dark:text-zinc-400">
                             {t.storeName}
@@ -1333,7 +1336,7 @@ export const TableAnalytics = () => {
                           className="transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
                         >
                           <td className="whitespace-nowrap px-4 py-3 font-semibold text-zinc-900 dark:text-zinc-100">
-                            Table {t.tableNumber}
+                            {tableLabel(t)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-zinc-600 dark:text-zinc-300">
                             {t.storeName}
@@ -1406,7 +1409,7 @@ export const TableAnalytics = () => {
                       size={18}
                       className="text-amber-600 dark:text-amber-400"
                     />
-                    Table {inspectTable.tableNumber} Deep Dive
+                    {tableLabel(inspectTable)} Deep Dive
                   </DialogTitle>
                   <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                     Store:{' '}

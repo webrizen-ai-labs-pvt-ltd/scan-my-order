@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Cancel01Icon, Alert01Icon, Loading03Icon, CheckmarkSquare02Icon, SquareIcon } from 'hugeicons-react';
 import api from '../../lib/api';
+import { tableLabel } from '../../lib/tables';
 
 const REASONS = [
   { label: 'Out of stock', soldOut: true },
@@ -79,7 +80,7 @@ export const KitchenRejectDialog = ({ storeId, order, onClose, onDone }) => {
     }
   };
 
-  const where = order.table ? `Table ${order.table.tableNumber}` : order.type === 'TAKEAWAY' ? 'Takeaway' : 'Order';
+  const where = order.table ? tableLabel(order.table) : order.type === 'TAKEAWAY' ? 'Takeaway' : 'Order';
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="kitchen-reject-title">
