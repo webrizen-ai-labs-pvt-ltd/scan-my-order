@@ -195,9 +195,20 @@ export const Dashboard = () => {
   const activeReservationsCount = floorStatus?.activeReservations || 0;
   const storeName = stores.find((st) => st.id === selectedStoreId)?.name || user?.store?.name;
   const isLive = connectionStatus === 'connected';
+  // Money still running on tables: every unpaid batch, not just the latest order
+  const runningTables = tables.filter((t) => (t.unpaidTotal || 0) > 0);
+  const runningTotal = Math.round(runningTables.reduce((sum, t) => sum + (t.unpaidTotal || 0), 0));
 
   // One flat strip; colour only when a number needs someone's attention
   const stats = [
+    {
+      key: 'running',
+      label: 'Running bills',
+      value: `₹${runningTotal.toLocaleString('en-IN')}`,
+      detail: runningTables.length === 0 ? 'nothing unpaid on tables' : `on ${runningTables.length} ${runningTables.length === 1 ? 'table' : 'tables'} · not yet paid`,
+      tone: runningTotal > 0 ? 'text-amber-600 dark:text-amber-400' : '',
+      to: '/dashboard/pos/orders',
+    },
     {
       key: 'occupancy',
       label: 'Tables occupied',
@@ -282,7 +293,7 @@ export const Dashboard = () => {
       </div>
 
       {/* Stats strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 divide-zinc-200 dark:divide-zinc-800 lg:divide-x overflow-hidden">
+      <div className="grid grid-cols-2 lg:grid-cols-6 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 divide-zinc-200 dark:divide-zinc-800 lg:divide-x overflow-hidden">
         {stats.map((stat, i) => {
           const body = (
             <>

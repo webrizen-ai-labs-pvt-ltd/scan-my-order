@@ -402,7 +402,7 @@ const SvgTableElement = ({ table, isSelected, onSelect }) => {
           {isReserved && table.activeReservation
             ? `${new Date(table.activeReservation.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${table.activeReservation.guestName?.split(' ')[0] || 'Booked'}`
             : table.currentOrder
-              ? `₹${Math.round(table.currentOrder.totalAmount).toLocaleString('en-IN')} · ${cfg.label}`
+              ? `₹${Math.round(table.unpaidTotal ?? table.currentOrder.totalAmount).toLocaleString('en-IN')} · ${cfg.label}`
               : table.nextReservation
                 ? `Next ${new Date(table.nextReservation.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                 : cfg.label}
@@ -462,8 +462,9 @@ function tileDetail(tbl) {
   if (tbl.status === 'BILL_REQUESTED') return 'Wants the bill';
   if (tbl.isPaid && tbl.currentOrder && tbl.status === 'SERVED') return 'Paid · free when they leave';
   if (tbl.currentOrder) {
-    const total = Math.round(tbl.currentOrder.totalAmount || 0);
-    const amount = total > 0 ? `₹${total.toLocaleString('en-IN')}` : 'Seated';
+    // The table's whole running bill (all unpaid batches); the latest order only when that isn't known
+    const total = Math.round(tbl.unpaidTotal ?? tbl.currentOrder.totalAmount ?? 0);
+    const amount = total > 0 ? `₹${total.toLocaleString('en-IN')}` : tbl.isPaid ? 'Paid' : 'Seated';
     const since = minutesSince(tbl.currentOrder.createdAt);
     return since ? `${amount} · ${since}` : amount;
   }
@@ -962,7 +963,7 @@ export const LiveTableFloorPlan = ({
                     <span>{tbl.capacity} seats</span>
                     {tbl.currentOrder ? (
                       <span className="font-bold text-zinc-900 dark:text-zinc-200">
-                        ₹{Math.round(tbl.currentOrder.totalAmount).toLocaleString('en-IN')}
+                        {tbl.isPaid ? 'Paid' : `₹${Math.round(tbl.unpaidTotal ?? tbl.currentOrder.totalAmount).toLocaleString('en-IN')}`}
                       </span>
                     ) : tbl.activeReservation ? (
                       <span className="font-bold text-pink-600 dark:text-pink-400">
@@ -1117,14 +1118,14 @@ export const LiveTableFloorPlan = ({
                     {/* Total Amount in Rupee (Clean & Accurate) */}
                     <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between">
                       <div>
-                        <span className="text-xs text-zinc-500 block">Total Bill Amount</span>
+                        <span className="text-xs text-zinc-500 block">Running bill</span>
                         <span className="text-[11px] text-zinc-400">
-                          {selectedTable.currentOrder.itemsCount || selectedTable.currentOrder.items?.length || 0} total items
+                          Latest order ₹{Number(selectedTable.currentOrder.totalAmount).toLocaleString('en-IN')} · {selectedTable.currentOrder.itemsCount || selectedTable.currentOrder.items?.length || 0} items
                         </span>
                       </div>
                       <div className="text-right">
                         <span className="text-2xl font-black text-zinc-900 dark:text-zinc-50 block">
-                          ₹{Number(selectedTable.currentOrder.totalAmount).toLocaleString('en-IN')}
+                          {selectedTable.isPaid ? 'Paid' : `₹${Number(selectedTable.unpaidTotal ?? selectedTable.currentOrder.totalAmount).toLocaleString('en-IN')}`}
                         </span>
                         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
                           {selectedTable.currentOrder.paymentModel === 'PREPAID' ? 'Prepaid Order' : 'Postpaid Dining'}

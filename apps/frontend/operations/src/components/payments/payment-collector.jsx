@@ -97,8 +97,12 @@ const RazorpayQrImage = ({ src, amount }) => {
   );
 };
 
-const PendingPayment = ({ payment, channels, onConfirm, onCancel, busy }) => {
+const PendingPayment = ({ payment, channels, onConfirm, onCancel, busy, busyAction }) => {
   const isOnline = payment.channel === 'RAZORPAY';
+  // Two taps instead of the browser's confirm box (which blocks the whole page)
+  const [asking, setAsking] = useState(false);
+  const confirming = busy && busyAction === `confirm:${payment.id}`;
+  const cancelling = busy && busyAction === `cancel:${payment.id}`;
   return (
     <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/20 p-4 flex flex-col items-center text-center gap-3">
       <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
@@ -132,16 +136,36 @@ const PendingPayment = ({ payment, channels, onConfirm, onCancel, busy }) => {
         </p>
       )}
 
-      <div className="flex gap-2 w-full">
-        <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => onCancel(payment)}>
-          <Cancel01Icon size={14} className="mr-1.5" /> Cancel
-        </Button>
-        {!isOnline && (
-          <Button type="button" className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={busy} onClick={() => onConfirm(payment)}>
-            <Tick02Icon size={14} className="mr-1.5" /> Mark received
+      {confirming ? (
+        <div className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white h-10 text-sm font-semibold" role="status">
+          <Loading03Icon size={16} className="animate-spin" /> Confirming payment…
+        </div>
+      ) : asking && !isOnline ? (
+        <div className="w-full flex flex-col gap-2">
+          <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+            Did {rupees(payment.amount)} arrive in {channels?.UPI_OFFLINE?.vpa || 'your UPI account'}?
+          </p>
+          <div className="flex gap-2 w-full">
+            <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => setAsking(false)}>
+              Not yet
+            </Button>
+            <Button type="button" className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={busy} onClick={() => { setAsking(false); onConfirm(payment); }}>
+              <Tick02Icon size={14} className="mr-1.5" /> Yes, {rupees(payment.amount)} received
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex gap-2 w-full">
+          <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => onCancel(payment)}>
+            {cancelling ? <Loading03Icon size={14} className="mr-1.5 animate-spin" /> : <Cancel01Icon size={14} className="mr-1.5" />} Cancel
           </Button>
-        )}
-      </div>
+          {!isOnline && (
+            <Button type="button" className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={busy} onClick={() => setAsking(true)}>
+              <Tick02Icon size={14} className="mr-1.5" /> Mark received
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -164,6 +188,7 @@ export const PaymentCollector = ({ storeId, orderId, tableSessionId, draft, auto
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState(null); // which button is working, for its spinner
   const [channel, setChannel] = useState(null);
   const [amount, setAmount] = useState('');
   const [tendered, setTendered] = useState('');
@@ -274,8 +299,9 @@ export const PaymentCollector = ({ storeId, orderId, tableSessionId, draft, auto
   const amountInvalid = amountNum <= 0 || amountNum > (summary?.dueAmount || 0);
   const tenderShort = channel === 'CASH' && tendered !== '' && tenderedNum < amountNum;
 
-  const run = async (fn) => {
+  const run = async (fn, action = null) => {
     setBusy(true);
+    setBusyAction(action);
     setActionError('');
     try {
       await fn();
@@ -284,6 +310,7 @@ export const PaymentCollector = ({ storeId, orderId, tableSessionId, draft, auto
       load();
     } finally {
       setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -318,18 +345,16 @@ export const PaymentCollector = ({ storeId, orderId, tableSessionId, draft, auto
     collect({ ...payment, amount: Math.min(payment.amount, summary.dueAmount) });
   }, [autoPay, draft, summary, channels, busy, collect]);
 
-  const confirmOffline = (payment) => {
-    if (!window.confirm(`Confirm ${rupees(payment.amount)} has been received in ${channels?.UPI_OFFLINE?.vpa || 'your UPI account'}?`)) return;
-    run(async () => {
-      const res = await api.post(`/stores/${storeId}/payments/${payment.id}/confirm`);
-      applySummary({ ...res.data.data.summary, channels });
-    });
-  };
+  // Asked "did it arrive?" in the card itself (see PendingPayment)
+  const confirmOffline = (payment) => run(async () => {
+    const res = await api.post(`/stores/${storeId}/payments/${payment.id}/confirm`);
+    applySummary({ ...res.data.data.summary, channels });
+  }, `confirm:${payment.id}`);
 
   const cancelPayment = (payment) => run(async () => {
     const res = await api.post(`/stores/${storeId}/payments/${payment.id}/cancel`);
     applySummary({ ...res.data.data.summary, channels });
-  });
+  }, `cancel:${payment.id}`);
 
   if (loadError && !summary) {
     return (
@@ -401,7 +426,7 @@ export const PaymentCollector = ({ storeId, orderId, tableSessionId, draft, auto
       )}
 
       {pending.map(p => (
-        <PendingPayment key={p.id} payment={p} channels={channels} onConfirm={confirmOffline} onCancel={cancelPayment} busy={busy} />
+        <PendingPayment key={p.id} payment={p} channels={channels} onConfirm={confirmOffline} onCancel={cancelPayment} busy={busy} busyAction={busyAction} />
       ))}
 
       {/* New payment */}

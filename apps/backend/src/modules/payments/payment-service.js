@@ -248,11 +248,8 @@ function allocate(amount, orders) {
   });
 }
 
-/**
- * Marks one order as paid and moves it along its lifecycle:
- * unpaid prepaid → kitchen, served → settled, cooking → settles automatically when served.
- */
-async function markOrderPaid(storeId, order, tender) {
+/** Records one order as paid (who paid how much, how). Fast: the cashier waits for this part. */
+async function recordOrderPaid(order, tender) {
   const prisma = getPrismaClient();
   await prisma.order.update({
     where: { id: order.id },
@@ -264,7 +261,13 @@ async function markOrderPaid(storeId, order, tender) {
       duesAmount: tender.duesAmount || 0
     }
   });
+}
 
+/**
+ * Moves a paid order along its lifecycle: unpaid prepaid → kitchen, served → settled,
+ * cooking → settles automatically when served. Sends the kitchen/waiter/guest alerts, so it is slow.
+ */
+async function advancePaidOrder(storeId, order) {
   const { updateOrderStatus, getOrderById } = orderService();
   if (["DRAFT", "PENDING_PAYMENT"].includes(order.status)) {
     await updateOrderStatus(null, storeId, order.id, "PROCESSING", true);
@@ -302,7 +305,7 @@ async function applySettlement(storeId, ref) {
   if (target.isSettled) {
     // A payment that lands after the bill was settled (e.g. a QR paid at the last second)
     await flagOverpayment(storeId, ref);
-    return summarize(target);
+    return broadcastSummary(storeId, ref);
   }
   if (target.isCancelled) return summarize(target);
 
@@ -338,39 +341,36 @@ async function applySettlement(storeId, ref) {
     data: { paymentMethod, cashAmount, onlineAmount, duesAmount, orders: target.orders.map(o => o.id) }
   });
 
+  // Part 1, while the cashier waits: the money is recorded, the bill is closed and its invoice
+  // issued, so the paid bill (with its invoice number) can be shown and printed straight away.
+  let sessionTableId = null;
   if (target.kind === "ORDER") {
-    await markOrderPaid(storeId, target.orders[0], { paymentMethod, cashAmount, onlineAmount, duesAmount });
-    await closeBillCallIfAllPaid(storeId, target.id);
+    await recordOrderPaid(target.orders[0], { paymentMethod, cashAmount, onlineAmount, duesAmount });
   } else {
     const cashShares = allocate(cashAmount, target.orders);
     const onlineShares = allocate(onlineAmount, target.orders);
     const duesShares = allocate(duesAmount, target.orders);
-    for (let i = 0; i < target.orders.length; i++) {
-      await markOrderPaid(storeId, target.orders[i], {
-        paymentMethod: methodFor(cashShares[i], onlineShares[i], duesShares[i]),
-        cashAmount: cashShares[i],
-        onlineAmount: onlineShares[i],
-        duesAmount: duesShares[i]
-      });
-    }
+    await Promise.all(target.orders.map((order, i) => recordOrderPaid(order, {
+      paymentMethod: methodFor(cashShares[i], onlineShares[i], duesShares[i]),
+      cashAmount: cashShares[i],
+      onlineAmount: onlineShares[i],
+      duesAmount: duesShares[i]
+    })));
 
     const session = await prisma.tableSession.update({
       where: { id: target.id },
-      data: { status: "SETTLED", paymentMethod, cashAmount, onlineAmount, duesAmount },
-      include: { table: true }
+      data: { status: "SETTLED", paymentMethod, cashAmount, onlineAmount, duesAmount }
     });
+    sessionTableId = session.tableId;
     broadcastToStore(storeId, "TABLE_SESSION_SETTLED", { tableSessionId: session.id, tableId: session.tableId });
-    // The bill is paid: the guest's "bring the bill" call is done
-    await require("../tables/table-service").closeTableCalls(storeId, session.tableId, ["BILL"])
-      .catch(err => console.error("[Payments] closing bill call:", err.message));
-    invalidateTablesCache(storeId);
+  }
+  invalidateTablesCache(storeId);
 
-    try {
-      const { creditOrderCashback } = require("../loyalty/loyalty-service");
-      for (const order of target.orders) await creditOrderCashback(order.id);
-    } catch (error) {
-      console.error("[Payments] cashback on session settle:", error.message);
-    }
+  // Paid-before-cooking orders go to the kitchen now: that is what the cashier is waiting for
+  // (and the packaged-item hand-over right after payment looks for them at READY)
+  const toKitchen = target.orders.filter(o => ["DRAFT", "PENDING_PAYMENT"].includes(o.status));
+  for (const order of toKitchen) {
+    await advancePaidOrder(storeId, order).catch(err => console.error(`[Payments] sending paid order ${order.id} to the kitchen:`, err.message));
   }
 
   // Numbered GST invoice for the paid bill (never blocks settlement)
@@ -378,7 +378,35 @@ async function applySettlement(storeId, ref) {
   await issueStandardInvoice(storeId, ref).catch(err => console.error("[Invoices] could not issue invoice:", err.message));
 
   await flagOverpayment(storeId, ref);
-  return broadcastSummary(storeId, ref);
+  const summary = await broadcastSummary(storeId, ref);
+
+  // Part 2, right after the reply: order statuses, kitchen/waiter/guest alerts, cashback. These took
+  // several seconds per bill and froze the cashier's screen on "Mark received". Each step is safe to
+  // run late: status changes only apply if nobody changed the order first.
+  const orders = target.orders.filter(o => !toKitchen.includes(o));
+  const allOrders = target.orders;
+  const kind = target.kind;
+  setImmediate(async () => {
+    for (const order of orders) {
+      await advancePaidOrder(storeId, order).catch(err => console.error(`[Payments] moving paid order ${order.id} on:`, err.message));
+    }
+    if (kind === "ORDER") {
+      await closeBillCallIfAllPaid(storeId, allOrders[0].id);
+    } else {
+      // The bill is paid: the guest's "bring the bill" call is done
+      await require("../tables/table-service").closeTableCalls(storeId, sessionTableId, ["BILL"])
+        .catch(err => console.error("[Payments] closing bill call:", err.message));
+      try {
+        const { creditOrderCashback } = require("../loyalty/loyalty-service");
+        for (const order of allOrders) await creditOrderCashback(order.id);
+      } catch (error) {
+        console.error("[Payments] cashback on session settle:", error.message);
+      }
+    }
+    invalidateTablesCache(storeId);
+  });
+
+  return summary;
 }
 
 /**
@@ -547,8 +575,9 @@ async function markPaymentPaid(paymentId, { providerPaymentId = null, collectedB
       data: { channel: payment.channel, paymentId: payment.id, providerPaymentId: payment.providerPaymentId }
     });
   }
-  await applySettlement(payment.storeId, targetRef(payment));
-  await broadcastSummary(payment.storeId, targetRef(payment));
+  // applySettlement broadcasts the summary itself when it settles; otherwise tell screens about the part payment
+  const summary = await applySettlement(payment.storeId, targetRef(payment));
+  if (!summary?.isSettled) await broadcastSummary(payment.storeId, targetRef(payment));
   return true;
 }
 
