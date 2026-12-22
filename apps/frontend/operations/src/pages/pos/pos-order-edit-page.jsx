@@ -25,6 +25,7 @@ import { ModifierDialog } from '../../components/pos/modifier-dialog';
 import { PosIngredientCustomizerModal } from '../../components/pos-ingredient-customizer-modal';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { tableLabel } from '../../lib/tables';
+import { orderRef } from '../../lib/order-ref';
 
 const EDITABLE_STATUSES = ['PENDING_PAYMENT', 'PENDING_VERIFICATION', 'PROCESSING', 'READY', 'SERVED'];
 const MANAGER_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER'];
@@ -141,7 +142,7 @@ export const PosOrderEditPage = () => {
           modifiers: l.modifiers || [],
         })),
       });
-      toast(`Order #${orderId.slice(-6).toUpperCase()} updated — kitchen ticket refreshed`, 'success');
+      toast(`Order ${orderRef(order || { id: orderId })} updated — kitchen ticket refreshed`, 'success');
       data.refreshTables();
       leave();
     } catch (err) {
@@ -182,7 +183,7 @@ export const PosOrderEditPage = () => {
               <ArrowLeft01Icon size={16} />
             </Button>
             <div className="min-w-0">
-              <div className="text-sm font-black truncate">Editing Order #{orderId.slice(-6).toUpperCase()}</div>
+              <div className="text-sm font-black truncate">Editing Order {orderRef(order || { id: orderId })}</div>
               <div className="text-[11px] text-zinc-500 truncate">
                 {order.table ? tableLabel(order.table) : 'Takeaway'} · {order.status.replace('_', ' ').toLowerCase()}
               </div>

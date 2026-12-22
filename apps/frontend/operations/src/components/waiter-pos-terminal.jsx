@@ -12,6 +12,8 @@ import { PromoPicker } from './payments/promo-picker';
 import { MoveBillDialog, FreeTableDialog } from './tables/table-bill-actions';
 import { tableLabel } from '../lib/tables';
 import { useAuthStore } from '../store/authStore';
+import { withBillChoice } from './tables/bill-printed-choice';
+import { orderRef } from '../lib/order-ref';
 
 export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
   const [menu, setMenu] = useState([]);
@@ -45,6 +47,7 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
   // Checkout State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [payOrderId, setPayOrderId] = useState(null);
+  const [payOrderRef, setPayOrderRef] = useState('');
   const [receiptOrder, setReceiptOrder] = useState(null);
   const receiptRef = useRef();
 
@@ -237,13 +240,14 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
         payNow: quickCash ? { channel: 'CASH' } : undefined,
       };
 
-      const res = await api.post(`/stores/${selectedStoreId}/orders`, payload);
+      const res = await withBillChoice((extra) => api.post(`/stores/${selectedStoreId}/orders`, { ...payload, ...extra }));
       const order = res.data.data.order;
       resetCart();
       fetchTables();
 
       if (paymentModel === 'PREPAID' && !quickCash) {
         setPayOrderId(order.id);
+        setPayOrderRef(orderRef(order));
       } else {
         setReceiptOrder(order);
       }
@@ -677,7 +681,7 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
             </div>
             <h2 className="text-xl font-bold text-zinc-900 dark:text-white mb-1">Order Successful!</h2>
             <p className="text-sm text-zinc-500 mb-6">
-              Order #{receiptOrder.id.slice(-6).toUpperCase()} {receiptOrder.paidAt || receiptOrder.status === 'SETTLED' ? 'paid and sent to kitchen.' : 'sent to kitchen. Bill can be collected later.'}
+              Order {orderRef(receiptOrder)} {receiptOrder.paidAt || receiptOrder.status === 'SETTLED' ? 'paid and sent to kitchen.' : 'sent to kitchen. Bill can be collected later.'}
             </p>
 
             {/* Hidden Printable Receipt */}
@@ -705,7 +709,7 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
       <PaymentCollectorSheet
         open={Boolean(payOrderId)}
         title="Collect Payment"
-        subtitle={payOrderId ? `Order #${payOrderId.slice(-6).toUpperCase()}` : ''}
+        subtitle={payOrderId ? `Order ${payOrderRef || orderRef({ id: payOrderId })}` : ''}
         storeId={selectedStoreId}
         orderId={payOrderId}
         onClose={() => setPayOrderId(null)}

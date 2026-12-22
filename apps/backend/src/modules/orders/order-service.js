@@ -12,7 +12,8 @@ const { SYSTEM_OPEN_ITEM_NAME, SYSTEM_OPEN_CATEGORY_NAME } = require("../menu/sy
 const { checkIndianMobile } = require("../../lib/phone");
 const { estimatePrepMinutes } = require("./eta-service");
 const { tableLabel } = require("../../lib/table-label");
-const { 
+const { orderRef } = require("../../lib/order-ref");
+const {
   openItemRecordCache, 
   invalidateMaterialsCache, 
   invalidateMenuCache, 
@@ -351,59 +352,167 @@ async function expireIdleSession(db, session) {
   return null;
 }
 
+// Orders still waiting for money (same rule as the table board's unpaid total)
+const UNPAID_ORDER_STATUSES = ['PENDING_VERIFICATION', 'PENDING_PAYMENT', 'PROCESSING', 'READY', 'SERVED'];
+
+const rupees = (n) => `₹${Math.round((Number(n) || 0) * 100) / 100}`;
+
+/** What is still owed on a table bill: its unpaid orders, less what was already paid on the bill itself */
+async function sessionAmountDue(db, sessionId) {
+  const [orders, paid] = await Promise.all([
+    db.order.aggregate({
+      where: { tableSessionId: sessionId, paidAt: null, status: { in: UNPAID_ORDER_STATUSES } },
+      _sum: { totalAmount: true }
+    }),
+    db.payment.aggregate({ where: { tableSessionId: sessionId, status: 'PAID' }, _sum: { amount: true } })
+  ]);
+  return Math.max(0, (orders._sum.totalAmount || 0) - (paid._sum.amount || 0));
+}
+
+/** True when a QR guest's saved token or typed PIN belongs to this session */
+function guestHoldsSession(session, input = {}) {
+  const token = input.sessionToken ? String(input.sessionToken).trim() : null;
+  const pin = input.pin ? String(input.pin).trim() : null;
+  return Boolean((token && session.sessionToken && token === session.sessionToken) || (pin && pin === session.pin));
+}
+
+/** A new bill on the table, with a PIN the table's other open bills don't use */
+async function openTableSession(tx, storeId, tableId, takenPins = []) {
+  let pin = generateSessionPin();
+  for (let i = 0; i < 10 && takenPins.includes(pin); i++) pin = generateSessionPin();
+  return tx.tableSession.create({
+    data: {
+      storeId,
+      tableId,
+      pin,
+      sessionToken: crypto.randomBytes(24).toString('hex'),
+      status: 'ACTIVE',
+      lastOrderAt: new Date()
+    }
+  });
+}
+
 /**
- * Finds or creates the active session for a table under a per-table advisory lock,
+ * Finds or creates the table bill an order joins, under a per-table advisory lock,
  * so two simultaneous first orders can't open two sessions.
+ *
+ * After a bill is printed (billPrintedAt) and while it still has money owed:
+ * - staff must say who is ordering: input.billChoice 'SAME' adds to that bill, 'NEW' opens a new
+ *   bill on the table (the printed one stays open to be collected); without a choice → 409 BILL_PRINTED
+ * - QR guests holding that bill's token/PIN add to it; anyone else starts a new bill (never an error)
+ * A table can then have more than one ACTIVE session; the newest is the one in use.
+ * Adding to a printed bill clears billPrintedAt (the printed copy is out of date; print it again).
  */
-async function resolveTableSession(prisma, storeId, tableId, origin, input) {
+async function resolveTableSession(prisma, storeId, tableId, origin, input = {}, joinSessionId = null) {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`table_session:${tableId}`}))`;
 
-    let session = await tx.tableSession.findFirst({
+    const openSessions = await tx.tableSession.findMany({
       where: { storeId, tableId, status: 'ACTIVE' },
       orderBy: { createdAt: 'desc' }
     });
-    session = await expireIdleSession(tx, session);
+    const takenPins = openSessions.map(s => s.pin);
+    const isGuest = origin === 'QR_MENU';
 
-    if (!session) {
-      return tx.tableSession.create({
-        data: {
-          storeId,
-          tableId,
-          pin: generateSessionPin(),
-          sessionToken: crypto.randomBytes(24).toString('hex'),
-          status: 'ACTIVE',
-          lastOrderAt: new Date()
+    const join = (s, { keepPrinted = false } = {}) => tx.tableSession.update({
+      where: { id: s.id },
+      data: {
+        sessionToken: s.sessionToken || crypto.randomBytes(24).toString('hex'),
+        lastOrderAt: new Date(),
+        ...(s.billPrintedAt && !keepPrinted ? { billPrintedAt: null } : {})
+      }
+    });
+
+    // Complimentary food joins the bill of the order it makes up for, whichever bill that is
+    // (it's free, so a printed bill stays as printed)
+    const named = joinSessionId && !isGuest ? openSessions.find(s => s.id === joinSessionId) : null;
+    if (named) return join(named, { keepPrinted: true });
+
+    const session = await expireIdleSession(tx, openSessions[0] || null);
+    const stillOpen = session ? openSessions : openSessions.slice(1);
+
+    // A guest whose phone already belongs to one of the table's open bills keeps ordering on it
+    if (isGuest) {
+      const mine = stillOpen.find(s => guestHoldsSession(s, input));
+      if (mine) return join(mine);
+    }
+
+    if (!session) return openTableSession(tx, storeId, tableId, takenPins);
+
+    if (session.billPrintedAt) {
+      const amountDue = await sessionAmountDue(tx, session.id);
+      // A printed bill that's fully paid doesn't hold anyone up: carry on as before
+      if (amountDue > 0) {
+        if (isGuest) return openTableSession(tx, storeId, tableId, takenPins); // new guests
+        const choice = String(input.billChoice || '').toUpperCase();
+        if (choice === 'NEW') return openTableSession(tx, storeId, tableId, takenPins);
+        if (choice !== 'SAME') {
+          const table = await tx.table.findUnique({ where: { id: tableId }, select: { tableNumber: true, area: true } });
+          throw createHttpError(
+            409,
+            `${tableLabel(table)}'s bill (${rupees(amountDue)}) was printed and isn't paid yet. Same guests or new guests?`,
+            { code: 'BILL_PRINTED', tableSessionId: session.id, amountDue, printedAt: session.billPrintedAt, table: tableLabel(table) }
+          );
         }
-      });
+        return join(session);
+      }
     }
 
     // Guests joining an occupied table must prove they belong to it; staff don't need the PIN
-    if (origin === 'QR_MENU') {
-      const providedToken = input.sessionToken ? String(input.sessionToken).trim() : null;
-      const providedPin = input.pin ? String(input.pin).trim() : null;
-      const isTokenValid = Boolean(providedToken && session.sessionToken && providedToken === session.sessionToken);
-      const isPinValid = Boolean(providedPin && providedPin === session.pin);
-      if (!isTokenValid && !isPinValid) {
-        throw createHttpError(403, "Invalid Table PIN. An active dining session is in progress for this table. Please enter the 4-digit table PIN.");
-      }
+    if (isGuest) {
+      throw createHttpError(403, "Invalid Table PIN. An active dining session is in progress for this table. Please enter the 4-digit table PIN.");
     }
 
-    return tx.tableSession.update({
-      where: { id: session.id },
-      data: {
-        sessionToken: session.sessionToken || crypto.randomBytes(24).toString('hex'),
-        lastOrderAt: new Date()
-      }
-    });
+    return join(session);
   });
+}
+
+/**
+ * Staff printed a table's bill for the guests. Orders placed at the table after this ask
+ * "same guests or new guests?" (see resolveTableSession). Safe to call repeatedly.
+ */
+async function markBillPrinted(actor, storeId, tableSessionId) {
+  await verifyStoreAccess(actor, storeId);
+  if (!actor || !STAFF_ROLES.includes(actor.role)) throw createHttpError(403, "Only staff can print bills");
+  const prisma = getPrismaClient();
+  const session = await prisma.tableSession.findUnique({
+    where: { id: tableSessionId },
+    select: { id: true, storeId: true, tableId: true, status: true, billPrintedAt: true, table: { select: { tableNumber: true, area: true } } }
+  });
+  if (!session || session.storeId !== storeId) throw createHttpError(404, "Table bill not found");
+  // A closed bill can be reprinted as a receipt; there's nothing to mark
+  if (session.status !== 'ACTIVE') return { billPrintedAt: session.billPrintedAt };
+  if (session.billPrintedAt) return { billPrintedAt: session.billPrintedAt };
+
+  const now = new Date();
+  const claimed = await prisma.tableSession.updateMany({
+    where: { id: session.id, status: 'ACTIVE', billPrintedAt: null },
+    data: { billPrintedAt: now }
+  });
+  if (claimed.count === 0) {
+    const fresh = await prisma.tableSession.findUnique({ where: { id: session.id }, select: { billPrintedAt: true } });
+    return { billPrintedAt: fresh?.billPrintedAt || null };
+  }
+
+  const amountDue = await sessionAmountDue(prisma, session.id);
+  await logOrderEvent({
+    storeId,
+    tableSessionId: session.id,
+    type: 'BILL_PRINTED',
+    actor,
+    amountAfter: amountDue,
+    data: { table: session.table?.tableNumber ?? null, tableArea: session.table?.area ?? null }
+  });
+  invalidateTablesCache(storeId);
+  broadcastToStore(storeId, 'TABLE_UPDATED', { tableId: session.tableId, tableSessionId: session.id, billPrintedAt: now });
+  return { billPrintedAt: now };
 }
 
 /** Where an order is: "Table 4", "Pickup #23" or "Order #AB12CD" (for notifications) */
 function orderPlace(order) {
   if (order.table?.tableNumber != null) return tableLabel(order.table);
   if (order.pickupNumber != null) return `Pickup #${order.pickupNumber}`;
-  return `Order #${order.id.slice(-6).toUpperCase()}`;
+  return `Order ${orderRef(order)}`;
 }
 
 /** Today's date in India, the day pickup numbers restart on */
@@ -696,14 +805,20 @@ async function createOrder(storeId, actor, origin, input) {
     status = guestPayMethod === 'UPI' && store.startBeforeUpiConfirmed ? 'PROCESSING' : 'PENDING_PAYMENT';
   }
 
-  const tableSession = tableId ? await resolveTableSession(prisma, storeId, tableId, origin, input) : null;
+  const tableSession = tableId ? await resolveTableSession(prisma, storeId, tableId, origin, input, comp?.original.tableSessionId || null) : null;
   if (promo && tableSession?.promoCodeId) {
     throw createHttpError(400, "This table's bill already has a promo code, and it covers new orders too. Please order without a code.");
   }
 
+  // #1, #2, ... for today: what staff and guests call the order
+  const { nextOrderNumber } = require("../../lib/order-ref");
+  const number = await nextOrderNumber(prisma, storeId);
+
   const order = await prisma.order.create({
     data: {
       storeId,
+      orderNo: number.orderNo,
+      orderDay: number.orderDay,
       origin,
       type,
       tableId,
@@ -792,7 +907,7 @@ async function createOrder(storeId, actor, origin, input) {
   if (totals.walletDiscount > 0 && walletOwnerId) {
     try {
       const { applyWalletCreditsOnOrder } = require("../loyalty/loyalty-service");
-      await applyWalletCreditsOnOrder(prisma, walletOwnerId, storeId, order.id, totals.walletDiscount);
+      await applyWalletCreditsOnOrder(prisma, walletOwnerId, storeId, order.id, totals.walletDiscount, order.orderNo);
     } catch (err) {
       console.error("[Loyalty Debit Error]", err.message);
     }
@@ -807,7 +922,7 @@ async function createOrder(storeId, actor, origin, input) {
       storeId,
       type: 'ORDER_PENDING_VERIFICATION',
       title: 'Order Pending Verification',
-      body: `${orderPlace(order)}: Order #${order.id.slice(-6).toUpperCase()} is waiting to be accepted, on the waiter panel or the POS.`,
+      body: `${orderPlace(order)}: Order ${orderRef(order)} is waiting to be accepted, on the waiter panel or the POS.`,
       data: { orderId: order.id, tableNumber: order.table?.tableNumber, sound: 'notification.mp3', url: '/waiter' },
       // The counter can accept these too, so cashiers and owners are told as well
       target: { roles: ['WAITER', 'CASHIER', 'STORE_MANAGER', 'TENANT_ADMIN'], storeId }
@@ -828,7 +943,7 @@ async function createOrder(storeId, actor, origin, input) {
       storeId,
       type: 'ORDER_PROCESSING',
       title: 'New Kitchen Order',
-      body: `${orderPlace(order)}: Order #${order.id.slice(-6).toUpperCase()} received in kitchen.`,
+      body: `${orderPlace(order)}: Order ${orderRef(order)} received in kitchen.`,
       data: { orderId: order.id, tableNumber: order.table?.tableNumber, sound: 'notification.mp3', url: '/kds' },
       target: { roles: ['KITCHEN_STAFF', 'STORE_MANAGER'], storeId }
     }).catch(() => {});
@@ -837,7 +952,7 @@ async function createOrder(storeId, actor, origin, input) {
         storeId,
         type: 'ORDER_PROCESSING',
         title: 'Order Confirmed',
-        body: `Your order #${order.id.slice(-6).toUpperCase()} is confirmed and being prepared!`,
+        body: `Your order ${orderRef(order)} is confirmed and being prepared!`,
         data: { orderId: order.id, sound: 'notification.mp3' },
         target: { customerId: order.customerId, sessionId: order.sessionId }
       }).catch(() => {});
@@ -1282,7 +1397,7 @@ async function updateOrderItems(actor, storeId, orderId, input) {
       storeId,
       orderId: order.id,
       amount: walletRefund,
-      description: `Credits returned after Order #${order.id.slice(-6).toUpperCase()} was edited`
+      description: `Credits returned after Order ${orderRef(order)} was edited`
     }).catch(err => console.error("[Loyalty Refund Error on Edit]", err.message));
   }
 
@@ -1510,7 +1625,7 @@ async function updateOrderStatus(actor, storeId, orderId, newStatus, isSystem = 
       storeId,
       orderId: order.id,
       amount: order.walletDiscount,
-      description: `Refund of credits for cancelled Order #${order.id.slice(-6).toUpperCase()}`
+      description: `Refund of credits for cancelled Order ${orderRef(order)}`
     }).catch(err => console.error("[Loyalty Refund Error on Cancel]", err.message));
   }
   
@@ -1529,7 +1644,7 @@ async function updateOrderStatus(actor, storeId, orderId, newStatus, isSystem = 
   // Centralized Quantum Notification dispatch on status changes (skipped for quiet corrections like a recall)
   if (!options.silent) try {
     const tableNum = updatedOrder.table?.tableNumber || 'N/A';
-    const shortId = updatedOrder.id.slice(-6).toUpperCase();
+    const shortId = orderRef(updatedOrder).slice(1); // "27" (or an old order's short code)
     
     if (newStatus === 'PROCESSING') {
       sendNotification({
@@ -1738,7 +1853,7 @@ async function rejectOrderItems(actor, storeId, orderId, input = {}) {
         storeId,
         orderId,
         amount: walletRefund,
-        description: `Credits returned: kitchen couldn't make items on Order #${orderId.slice(-6).toUpperCase()}`
+        description: `Credits returned: kitchen couldn't make items on Order ${orderRef(order)}`
       }).catch(err => console.error("[Loyalty Refund Error on Reject]", err.message));
     }
 
@@ -1768,10 +1883,11 @@ async function rejectOrderItems(actor, storeId, orderId, input = {}) {
   invalidateTablesCache(storeId);
   const updatedOrder = await getOrderById(storeId, orderId);
   const tableNumber = order.table?.tableNumber;
-  const where = tableNumber ? tableLabel(order.table) : `Order #${orderId.slice(-6).toUpperCase()}`;
+  const where = tableNumber ? tableLabel(order.table) : `Order ${orderRef(order)}`;
   const itemsText = itemLabels.join(', ');
   const event = {
     orderId,
+    orderNo: order.orderNo ?? null,
     tableNumber: tableNumber ?? null,
     tableArea: order.table?.area ?? null,
     items: itemLabels,
@@ -1974,12 +2090,12 @@ async function recallOrder(actor, storeId, orderId) {
   await prisma.orderItem.updateMany({ where: { orderId, status: 'ACTIVE', menuItem: { isPackaged: false } }, data: { readyAt: null } });
   const updated = await updateOrderStatus(actor, storeId, orderId, 'PROCESSING', true, { silent: true, auditType: 'ORDER_RECALLED' });
 
-  broadcastToStore(storeId, 'ORDER_RECALLED', { orderId, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null });
+  broadcastToStore(storeId, 'ORDER_RECALLED', { orderId, orderNo: order.orderNo ?? null, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null });
   sendNotification({
     storeId,
     type: 'ORDER_RECALLED',
     title: `${orderPlace(order)}: back in the kitchen`,
-    body: `The kitchen recalled Order #${orderId.slice(-6).toUpperCase()} — don't serve it yet.`,
+    body: `The kitchen recalled Order ${orderRef(order)} — don't serve it yet.`,
     data: { orderId, tableNumber: order.table?.tableNumber, sound: 'notification.mp3', url: '/waiter' },
     target: { roles: ['WAITER', 'STORE_MANAGER'], storeId }
   }).catch(() => {});
@@ -2008,7 +2124,7 @@ async function announceOrderDelay(actor, storeId, orderId, minutes) {
     }
   });
   const updated = await getOrderById(storeId, orderId);
-  const event = { orderId, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null, minutes: mins, totalDelay: updated.delayMinutes };
+  const event = { orderId, orderNo: order.orderNo ?? null, tableNumber: order.table?.tableNumber ?? null, tableArea: order.table?.area ?? null, minutes: mins, totalDelay: updated.delayMinutes };
   await logOrderEvent({
     storeId,
     orderId,
@@ -2024,7 +2140,7 @@ async function announceOrderDelay(actor, storeId, orderId, minutes) {
     storeId,
     type: 'ORDER_DELAYED',
     title: `${orderPlace(order)}: running ${mins} min late`,
-    body: `Kitchen needs about ${mins} more minutes for Order #${orderId.slice(-6).toUpperCase()}.`,
+    body: `Kitchen needs about ${mins} more minutes for Order ${orderRef(order)}.`,
     data: { orderId, tableNumber: order.table?.tableNumber, sound: 'notification.mp3', url: '/waiter' },
     target: { roles: ['WAITER', 'STORE_MANAGER'], storeId }
   }).catch(() => {});
@@ -2059,6 +2175,8 @@ async function getKdsOrders(actor, storeId) {
     },
     select: {
       id: true,
+      // The daily number (#27) shown big on each ticket
+      orderNo: true,
       type: true,
       // For printed kitchen tickets: where it came from and who placed it
       origin: true,
@@ -2337,12 +2455,14 @@ async function getActiveOrders(actor, storeId, statuses = []) {
   const orders = await prisma.order.findMany({
     relationLoadStrategy: "join",
     where,
+    // Polled by every POS / waiter screen: leave out what no list shows (the guest's session
+    // token is a credential and never belongs on staff screens; dish videos and rating totals)
     include: {
       table: true,
-      tableSession: true,
+      tableSession: { omit: { sessionToken: true } },
       items: {
         include: {
-          menuItem: true,
+          menuItem: { omit: { videoUrl: true, ratingSum: true, ratingCount: true } },
           modifiers: {
             include: { modifierOption: true }
           }
@@ -2364,7 +2484,15 @@ async function getOrderHistory(actor, storeId, filters = {}) {
   const where = { storeId };
   
   if (search) {
-    where.id = { contains: search, mode: 'insensitive' };
+    const term = String(search).trim().replace(/^#/, '');
+    // "27" / "#27": today's order number 27 (any day in the chosen dates), or an id containing it
+    if (/^\d{1,6}$/.test(term)) {
+      const { businessDay } = require("../../lib/order-ref");
+      const byNumber = startDate || endDate ? { orderNo: Number(term) } : { orderNo: Number(term), orderDay: businessDay() };
+      where.OR = [byNumber, { id: { contains: term, mode: 'insensitive' } }];
+    } else {
+      where.id = { contains: term, mode: 'insensitive' };
+    }
   }
   
   if (status) {
@@ -2599,6 +2727,7 @@ async function getTableSessionBill(storeId, tableSessionId, { includePin = false
       duesAmount: session.duesAmount || 0,
       tableNumber: session.table.tableNumber,
       tableArea: session.table.area ?? null,
+      billPrintedAt: session.billPrintedAt || null,
       createdAt: session.createdAt
     },
     store: {
@@ -2653,11 +2782,21 @@ async function getTableSessionStatus(storeId, tableNumber, clientToken = null) {
   const prisma = getPrismaClient();
   const table = await findTableByNumber(prisma, storeId, tableNumber);
 
-  let activeSession = await prisma.tableSession.findFirst({
+  const openSessions = await prisma.tableSession.findMany({
     where: { storeId, tableId: table.id, status: 'ACTIVE' },
     orderBy: { createdAt: 'desc' }
   });
-  activeSession = await expireIdleSession(prisma, activeSession);
+  const newest = await expireIdleSession(prisma, openSessions[0] || null);
+  const stillOpen = newest ? openSessions : openSessions.slice(1);
+  // The bill this guest's phone belongs to, if any (a table can have a printed bill and a newer one)
+  const joined = clientToken ? stillOpen.find(s => s.sessionToken && s.sessionToken === clientToken) : null;
+  let activeSession = joined || newest;
+
+  // The newest bill was printed and is waiting to be paid: a guest not on it is a new guest and
+  // orders freely (their first order starts a new bill), so don't ask them for that bill's PIN
+  if (activeSession && !joined && activeSession.billPrintedAt && (await sessionAmountDue(prisma, activeSession.id)) > 0) {
+    activeSession = null;
+  }
 
   if (!activeSession) {
     return {
@@ -2671,7 +2810,7 @@ async function getTableSessionStatus(storeId, tableNumber, clientToken = null) {
     };
   }
 
-  const isJoined = Boolean(clientToken && activeSession.sessionToken && clientToken === activeSession.sessionToken);
+  const isJoined = Boolean(joined);
   const lastActive = activeSession.lastOrderAt || activeSession.updatedAt || activeSession.createdAt;
 
   return {
@@ -2690,18 +2829,21 @@ async function joinTableSession(storeId, tableNumber, pin) {
   const prisma = getPrismaClient();
   const table = await findTableByNumber(prisma, storeId, tableNumber);
 
-  let activeSession = await prisma.tableSession.findFirst({
+  const openSessions = await prisma.tableSession.findMany({
     where: { storeId, tableId: table.id, status: 'ACTIVE' },
     orderBy: { createdAt: 'desc' }
   });
-  activeSession = await expireIdleSession(prisma, activeSession);
+  const newest = await expireIdleSession(prisma, openSessions[0] || null);
+  const stillOpen = newest ? openSessions : openSessions.slice(1);
 
-  if (!activeSession) {
+  if (stillOpen.length === 0) {
     throw createHttpError(404, "No active dining session found on this table.");
   }
 
+  // A table may have a printed bill still to pay plus a newer one: the PIN says which
   const inputPin = String(pin || '').trim();
-  if (inputPin !== activeSession.pin) {
+  const activeSession = stillOpen.find(s => s.pin === inputPin);
+  if (!activeSession) {
     throw createHttpError(403, "Invalid Table PIN. Please enter the 4-digit PIN displayed on your companion's device or ask a waiter.");
   }
 
@@ -2806,5 +2948,7 @@ module.exports = {
   serveOrderItem,
   recallOrder,
   announceOrderDelay,
+  markBillPrinted,
+  resolveTableSession,
   serializeOrder
 };

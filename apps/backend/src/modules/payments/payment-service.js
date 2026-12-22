@@ -7,6 +7,7 @@ const { invalidateTablesCache } = require("../../lib/cache");
 const { buildUpiIntent, UPI_ID_PATTERN } = require("@smo/shared/pricing");
 const { cleanPhone, cleanEmail } = require("../../lib/contact");
 const { tableLabel } = require("../../lib/table-label");
+const { orderRef } = require("../../lib/order-ref");
 const {
   getQrCodesStatus,
   getTenantRazorpay,
@@ -43,8 +44,9 @@ function assertCanCollect(actor) {
   }
 }
 
-function shortRef(id) {
-  return id.slice(-6).toUpperCase();
+/** "27" for numbered orders (old orders: their 6-character code); takes an order or just its id */
+function shortRef(order) {
+  return orderRef(typeof order === "string" ? { id: order } : order).slice(1);
 }
 
 function toWholeRupees(value, field) {
@@ -136,7 +138,7 @@ async function loadTarget(prisma, storeId, ref) {
       kind: "ORDER",
       id: order.id,
       storeId,
-      label: `Order #${shortRef(order.id)}`,
+      label: `Order #${shortRef(order)}`,
       tableNumber: order.table?.tableNumber ?? null,
       tableArea: order.table?.area ?? null,
       totalAmount: order.totalAmount,
@@ -183,7 +185,7 @@ async function loadTarget(prisma, storeId, ref) {
       orders: billOrders,
       blockers: billOrders
         .filter(o => o.status === "PENDING_VERIFICATION")
-        .map(o => ({ id: o.id, reason: `Order #${shortRef(o.id)} is waiting for waiter verification` }))
+        .map(o => ({ id: o.id, reason: `Order #${shortRef(o)} is waiting for waiter verification` }))
     };
   }
 
@@ -907,7 +909,7 @@ async function createGuestUpiPayment(order) {
   const upi = resolveOfflineUpi(store);
   if (!upi) throw createHttpError(400, "This store hasn't set up UPI payments yet. Please pay at the counter.");
 
-  const code = `SMO-${shortRef(order.id)}`;
+  const code = `SMO-${shortRef(order)}`;
   const payment = await prisma.payment.create({
     data: {
       storeId: order.storeId,
@@ -937,23 +939,23 @@ async function createGuestUpiPayment(order) {
     data: { orderId: order.id, paymentId: payment.id, sound: "notification.mp3", url: "/dashboard/pos" },
     target: { roles: GUEST_UPI_NOTIFY_ROLES, storeId: order.storeId }
   }).catch(() => {});
-  return guestUpiView(payment, upi);
+  return guestUpiView(payment, upi, order);
 }
 
 // Owners often run the till themselves, so they are told too
 const GUEST_UPI_NOTIFY_ROLES = ["CASHIER", "STORE_MANAGER", "TENANT_ADMIN"];
 const guestUpiPlace = (order) => (order.table?.tableNumber != null ? tableLabel(order.table)
   : order.pickupNumber != null ? `Pickup #${order.pickupNumber}`
-  : `Order #${shortRef(order.id)}`);
+  : `Order #${shortRef(order)}`);
 
 /** What the guest's phone needs to pay, and where the payment stands */
-function guestUpiView(payment, upi = null) {
+function guestUpiView(payment, upi = null, order = null) {
   return {
     paymentId: payment.id,
     status: payment.status,
     amount: payment.amount,
     qrPayload: payment.status === "PENDING" ? payment.qrPayload : null,
-    code: payment.orderId ? `SMO-${shortRef(payment.orderId)}` : null,
+    code: payment.orderId ? `SMO-${shortRef(order?.id === payment.orderId ? order : payment.orderId)}` : null,
     payeeName: upi?.payeeName || null,
     vpa: upi?.vpa || null,
     claimedAt: payment.guestClaimedAt || null
@@ -969,7 +971,7 @@ const UPI_REFERENCE = /^\d{12}$/;
  */
 async function claimGuestUpiPayment(storeId, orderId, guest, input = {}) {
   const prisma = getPrismaClient();
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, storeId: true, sessionId: true, customerId: true, table: { select: { tableNumber: true, area: true } }, pickupNumber: true } });
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, orderNo: true, storeId: true, sessionId: true, customerId: true, table: { select: { tableNumber: true, area: true } }, pickupNumber: true } });
   const owns = order && order.storeId === storeId
     && ((guest.sessionId && order.sessionId === guest.sessionId) || (guest.customerId && order.customerId === guest.customerId));
   if (!owns) throw createHttpError(404, "Order not found");
@@ -979,7 +981,7 @@ async function claimGuestUpiPayment(storeId, orderId, guest, input = {}) {
     orderBy: { createdAt: "desc" }
   });
   if (!payment) throw createHttpError(404, "There's no UPI payment on this order");
-  if (payment.status === "PAID") return guestUpiView(payment);
+  if (payment.status === "PAID") return guestUpiView(payment, null, order);
   if (payment.status !== "PENDING") throw createHttpError(409, "This payment was closed. Please pay at the counter.");
 
   let reference = null;
@@ -1005,12 +1007,12 @@ async function claimGuestUpiPayment(storeId, orderId, guest, input = {}) {
     storeId,
     type: "GUEST_UPI_CLAIMED",
     title: `${place}: UPI payment to confirm`,
-    body: `Guest says they paid ₹${payment.amount} (SMO-${shortRef(orderId)}${reference ? `, ref …${reference.slice(-4)}` : ''}). Check your UPI app and confirm on the POS.`,
+    body: `Guest says they paid ₹${payment.amount} (SMO-${shortRef(order)}${reference ? `, ref …${reference.slice(-4)}` : ''}). Check your UPI app and confirm on the POS.`,
     data: { orderId, paymentId: payment.id, sound: "notification.mp3", url: "/dashboard/pos" },
     target: { roles: GUEST_UPI_NOTIFY_ROLES, storeId }
   }).catch(() => {});
 
-  return guestUpiView(updated);
+  return guestUpiView(updated, null, order);
 }
 
 /** Guest UPI payments waiting for a cashier, oldest first */
@@ -1025,13 +1027,13 @@ async function listGuestUpiPayments(actor, storeId) {
     take: 50,
     include: {
       order: {
-        select: { id: true, status: true, pickupNumber: true, customerName: true, customerPhone: true, table: { select: { tableNumber: true, area: true } } }
+        select: { id: true, orderNo: true, status: true, pickupNumber: true, customerName: true, customerPhone: true, table: { select: { tableNumber: true, area: true } } }
       }
     }
   });
   return payments.map(p => ({
     ...serializePayment(p),
-    code: p.orderId ? `SMO-${shortRef(p.orderId)}` : null,
+    code: p.orderId ? `SMO-${shortRef(p.order || p.orderId)}` : null,
     order: p.order
   }));
 }
@@ -1184,6 +1186,11 @@ async function reconcilePendingPayments() {
 
 function startPaymentReconciler(intervalMs = 60_000) {
   if (reconcileTimer) return;
+  // Dev machines share the live database: only the production server reconciles (BACKGROUND_JOBS=on to force)
+  if (!require("../../lib/background-jobs").backgroundJobsEnabled()) {
+    console.log("[Payments] reconciler is off here (not the production server; set BACKGROUND_JOBS=on to run it)");
+    return;
+  }
   reconcileTimer = setInterval(() => {
     reconcilePendingPayments().catch(error => console.warn("[Payments] reconcile failed:", error.message));
   }, intervalMs);

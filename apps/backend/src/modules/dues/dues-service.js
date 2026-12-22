@@ -4,6 +4,7 @@ const { userRoles } = require("../../constants/roles");
 const { cleanPhone, cleanEmail } = require("../../lib/contact");
 const { logOrderEvent } = require("../audit/audit-service");
 const { tableLabel } = require("../../lib/table-label");
+const { orderRef, orderRefWithDay } = require("../../lib/order-ref");
 
 // Cashiers see dues (and put bills on dues from the POS); managers also take payments and manage accounts
 const VIEW_ROLES = [userRoles.superAdmin, userRoles.tenantAdmin, userRoles.storeManager, userRoles.cashier];
@@ -116,7 +117,7 @@ async function loadDuesBills(prisma, scope, extraWhere = {}) {
       duesAccount: { select: { id: true, name: true, isOwner: true } },
       store: { select: { id: true, name: true } },
       collectedBy: { select: { id: true, name: true } },
-      order: { select: { id: true, table: { select: { tableNumber: true, area: true } } } },
+      order: { select: { id: true, orderNo: true, orderDay: true, table: { select: { tableNumber: true, area: true } } } },
       tableSession: { select: { id: true, table: { select: { tableNumber: true, area: true } } } }
     }
   });
@@ -186,7 +187,7 @@ async function updateAccount(actor, accountId, input = {}) {
 
 function billLabel(b) {
   if (b.tableSessionId) return `${tableLabel(b.tableSession?.table) || "Table ?"} bill`;
-  return `Order #${shortRef(b.orderId)}${b.order?.table ? ` · ${tableLabel(b.order.table)}` : ""}`;
+  return `Order ${orderRefWithDay(b.order || { id: b.orderId })}${b.order?.table ? ` · ${tableLabel(b.order.table)}` : ""}`;
 }
 
 function serializeBill(b, invoiceNumber = null) {
@@ -240,7 +241,7 @@ async function listBills(actor, query = {}) {
   const q = String(query.q || "").trim().toLowerCase();
   const rows = all
     .filter(b => status === "all" || (status === "open" ? outstandingOf(b) > 0 : outstandingOf(b) === 0))
-    .filter(b => !q || [b.duesGuest?.name, b.duesGuest?.phone, b.duesGuest?.email, b.duesNote, shortRef(b.orderId || b.tableSessionId), b.duesAccount?.name]
+    .filter(b => !q || [b.duesGuest?.name, b.duesGuest?.phone, b.duesGuest?.email, b.duesNote, shortRef(b.orderId || b.tableSessionId), b.order?.orderNo != null ? orderRef(b.order) : null, b.duesAccount?.name]
       .some(v => v && String(v).toLowerCase().includes(q)))
     .reverse();
 

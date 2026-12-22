@@ -1,4 +1,5 @@
 const { getPrismaClient } = require("../../lib/prisma");
+const { orderRef } = require("../../lib/order-ref");
 const { createHttpError } = require("../../middleware/error-handler");
 const { userRoles } = require("../../constants/roles");
 
@@ -86,7 +87,7 @@ async function loadOrders(prisma, storeIds, start, end) {
       ]
     },
     select: {
-      id: true, storeId: true, origin: true, type: true, status: true, paymentMethod: true,
+      id: true, orderNo: true, storeId: true, origin: true, type: true, status: true, paymentMethod: true,
       paidAt: true, createdAt: true, subTotal: true, discountAmount: true, walletDiscount: true,
       taxAmount: true, totalAmount: true, cashAmount: true, onlineAmount: true, duesAmount: true,
       refundDue: true, tableSessionId: true
@@ -301,7 +302,7 @@ async function getSalesBills(actor, query = {}) {
       date: ist.toISOString().slice(0, 10),
       time: ist.toISOString().slice(11, 16),
       store: storeName.get(o.storeId),
-      order: o.id.slice(-6).toUpperCase(),
+      order: orderRef(o),
       invoice: invoiceFor.get(o.id) || invoiceFor.get(o.tableSessionId) || "",
       table: tableFor.get(o.id) ?? "",
       type: o.type,

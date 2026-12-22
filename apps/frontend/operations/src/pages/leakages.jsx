@@ -5,6 +5,7 @@ import api from '../lib/api';
 import { useStoreSelection } from '../hooks/use-store-selection';
 import { OrderActivity } from '../components/audit/order-activity';
 import { tableLabel } from '../lib/tables';
+import { orderRefWithDay } from '../lib/order-ref';
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const startOfDay = (daysAgo = 0) => {
@@ -80,7 +81,9 @@ export const Leakages = () => {
   const [category, setCategory] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [openOrderId, setOpenOrderId] = useState(null);
+  // The order whose full history is open: { id, orderNo, orderDay }
+  const [openOrder, setOpenOrder] = useState(null);
+  const openOrderId = openOrder?.id || null;
 
   const params = useMemo(() => {
     const r = RANGES.find(x => x.id === range);
@@ -300,8 +303,8 @@ export const Leakages = () => {
                           {e.reason && <span className="rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-zinc-700 dark:text-zinc-300 break-words">{e.reason}</span>}
                           {e.data?.table != null && <span>{tableLabel({ tableNumber: e.data.table, area: e.data.tableArea })}</span>}
                           {e.orderId ? (
-                            <button type="button" onClick={() => setOpenOrderId(e.orderId)} className="font-mono underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100" title="Show this order's full history">
-                              #{e.orderId.slice(-6).toUpperCase()}
+                            <button type="button" onClick={() => setOpenOrder({ id: e.orderId, orderNo: e.orderNo, orderDay: e.orderDay })} className="font-mono underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100" title="Show this order's full history">
+                              {orderRefWithDay({ id: e.orderId, orderNo: e.orderNo, orderDay: e.orderDay })}
                             </button>
                           ) : <span>Table bill</span>}
                         </p>
@@ -321,8 +324,8 @@ export const Leakages = () => {
         <div className="fixed inset-0 z-[60] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Order history">
           <div className="w-full sm:max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
             <div className="px-5 py-3 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800">
-              <h2 className="text-base font-semibold">Order #{openOrderId.slice(-6).toUpperCase()} history</h2>
-              <button type="button" aria-label="Close" onClick={() => setOpenOrderId(null)} className="p-1.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400"><Cancel01Icon size={16} /></button>
+              <h2 className="text-base font-semibold">Order {orderRefWithDay(openOrder)} history</h2>
+              <button type="button" aria-label="Close" onClick={() => setOpenOrder(null)} className="p-1.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400"><Cancel01Icon size={16} /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-5"><OrderActivity storeId={storeId} orderId={openOrderId} /></div>
           </div>

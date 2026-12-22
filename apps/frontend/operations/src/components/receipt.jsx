@@ -2,6 +2,7 @@ import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { receiptPaymentLines } from '../lib/session-receipt';
 import { tableLabel } from '../lib/tables';
+import { orderRef } from '../lib/order-ref';
 
 // Razorpay's QR image is a 674×1644 poster; the scannable card sits at x 107–567, y 520–1132
 const POSTER = { w: 674, x: 107, y: 520, cw: 460, ch: 612 };
@@ -91,7 +92,7 @@ export const Receipt = React.forwardRef(({ order, storeData, payQr }, ref) => {
 
       <div className="border-b border-dashed border-black pb-2 mb-2">
         <div className="flex justify-between">
-          <span>Order #{order.id.slice(-6).toUpperCase()}</span>
+          <span>Order {orderRef(order)}</span>
           <span>{formattedDate}</span>
         </div>
         <div className="flex justify-between">

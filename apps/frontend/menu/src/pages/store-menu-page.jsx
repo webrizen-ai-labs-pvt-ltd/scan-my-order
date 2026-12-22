@@ -41,6 +41,7 @@ import { ItemVideoSheet } from '../components/item-video-sheet';
 import { UpiPaySheet } from '../components/upi-pay-sheet';
 import { PromoOffers } from '../components/promo-offers';
 import { tableLabel } from '../lib/table-label';
+import { payCode } from '../lib/order-ref';
 
 // ─── Dietary Badge (FSSAI-style, refined) ────────────────────────────────────
 const DietaryBadge = ({ type, size = 'sm' }) => {
@@ -577,7 +578,7 @@ export const StoreMenuPage = () => {
         setIsCheckoutOpen(false);
         fetchWalletData();
         setOrdersVersion(v => v + 1);
-        showToast(`Order placed! Pay ₹${placed.totalAmount} at the counter and show code SMO-${placed.id.slice(-6).toUpperCase()}.`, 'success');
+        showToast(`Order placed! Pay ₹${placed.totalAmount} at the counter and show code ${payCode(placed)}.`, 'success');
       } else if (payModel === 'PREPAID' && paymentIntent) {
         const options = {
           key: paymentIntent.key || store.razorpayKeyId,

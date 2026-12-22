@@ -9,6 +9,7 @@ import { KitchenRejectDialog } from '../components/kds/kitchen-reject-dialog';
 import { KdsPrintPanel } from '../components/kds/kds-print-panel';
 import { subscribeStore } from '../lib/live-stream';
 import { orderPlaceLabel, orderGuestLabel } from '../lib/order-place';
+import { orderRef } from '../lib/order-ref';
 import { printStationTicket, printsHere, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
 import { usePrintStations } from '../lib/use-print-stations';
 import { friendlyStatusError } from '../lib/order-flow';
@@ -228,7 +229,7 @@ export const KDS = () => {
            newSet.delete(orderId);
            return newSet;
          });
-         showToast(`Order ${orderId.slice(-4)} marked Ready`, 'success');
+         showToast(`Order ${orderRef(orders.find(o => o.id === orderId) || { id: orderId })} marked Ready`, 'success');
          rememberReady(orderId);
       }, 400); // 400ms CSS animation match
       
@@ -244,7 +245,8 @@ export const KDS = () => {
     }
   };
 
-  const ticketLabel = (order, orderId) => (order?.table || order?.pickupNumber != null ? orderPlaceLabel(order) : `#${orderId.slice(-4).toUpperCase()}`);
+  // "#27 · Table 4": the order number first, as staff call it out
+  const ticketLabel = (order, orderId) => [orderRef(order || { id: orderId }), order?.table || order?.pickupNumber != null ? orderPlaceLabel(order) : null].filter(Boolean).join(' · ');
 
   const rememberReady = (orderId) => {
     const ticket = orders.find(o => o.id === orderId);
@@ -378,10 +380,16 @@ export const KDS = () => {
           }`}>
           <div>
             <span className={`text-[10px] uppercase tracking-widest font-bold block mb-0.5 ${isLate || isCompleting ? 'text-white/80' : 'text-zinc-400'}`}>
-              {order.type.replace('_', ' ')} · #{order.id.slice(-4).toUpperCase()}
+              {order.type.replace('_', ' ')}
             </span>
-            <span className="text-xl font-bold text-white leading-none">
-              {orderPlaceLabel(order)}
+            <span className="flex items-center gap-2">
+              {/* The daily order number, big: what the kitchen and waiters call out */}
+              <span className="rounded-md bg-white px-2 py-0.5 text-2xl font-black leading-none tabular-nums text-zinc-900" title="Order number">
+                {orderRef(order)}
+              </span>
+              <span className="text-xl font-bold text-white leading-none">
+                {orderPlaceLabel(order)}
+              </span>
             </span>
             {order.guestPayMethod === 'UPI' && !order.paidAt && (
               <span className="mt-1 inline-block rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-950">UPI not confirmed yet</span>

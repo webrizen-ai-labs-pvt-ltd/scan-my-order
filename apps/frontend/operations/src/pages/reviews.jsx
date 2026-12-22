@@ -5,6 +5,7 @@ import { Loading03Icon, Store01Icon, Alert02Icon } from 'hugeicons-react';
 import api from '../lib/api';
 import { useStoreSelection } from '../hooks/use-store-selection';
 import { tableLabel } from '../lib/tables';
+import { orderRefWithDay } from '../lib/order-ref';
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const formatPhone = (p) => (p && p.length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : p || '');
@@ -221,8 +222,8 @@ export const Reviews = () => {
                       {r.customerPhone && <a href={`tel:+91${r.customerPhone}`} className="tabular-nums hover:underline">{formatPhone(r.customerPhone)}</a>}
                       {r.tableNumber != null && <span>{tableLabel({ tableNumber: r.tableNumber, area: r.tableArea })}</span>}
                       <span className="tabular-nums">Bill {rupees(r.orderTotal)}</span>
-                      {r.orderIds.map(id => (
-                        <Link key={id} to={`/dashboard/orders/${id}?store=${storeId}`} className="font-mono underline underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100">#{id.slice(-6).toUpperCase()}</Link>
+                      {(r.orders || r.orderIds.map(id => ({ id }))).map(o => (
+                        <Link key={o.id} to={`/dashboard/orders/${o.id}?store=${storeId}`} className="underline underline-offset-2 tabular-nums hover:text-zinc-900 dark:hover:text-zinc-100">{orderRefWithDay(o)}</Link>
                       ))}
                     </p>
                   </li>

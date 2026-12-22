@@ -5,6 +5,7 @@ import { InvoiceDialog } from '../../components/invoices/invoice-dialog';
 import { RefundDialog } from '../../components/pos/refund-dialog';
 import { CancelOrderDialog } from '../../components/pos/cancel-order-dialog';
 import { useOrderPage } from './use-order-page';
+import { orderRef } from '../../lib/order-ref';
 
 const Frame = ({ children }) => <div className="flex justify-center pb-12">{children}</div>;
 
@@ -27,10 +28,10 @@ export const OrderInvoicePage = () => {
 
 /** /dashboard/orders/:orderId/refund */
 export const OrderRefundPage = () => {
-  const { orderId, storeId, detailPath, goBack } = useOrderPage();
+  const { order, orderId, storeId, detailPath, goBack } = useOrderPage();
   return (
     <Frame>
-      <RefundDialog asPage storeId={storeId} orderId={orderId} onClose={() => goBack(detailPath)} />
+      <RefundDialog asPage storeId={storeId} orderId={orderId} label={order ? `Order ${orderRef(order)}` : undefined} onClose={() => goBack(detailPath)} />
     </Frame>
   );
 };

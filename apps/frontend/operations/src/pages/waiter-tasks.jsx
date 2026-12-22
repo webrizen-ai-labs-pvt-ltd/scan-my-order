@@ -23,6 +23,7 @@ import { useStoreSound } from '../hooks/use-store-sound';
 import { friendlyStatusError } from '../lib/order-flow';
 import { tableLabel } from '../lib/tables';
 import { orderPlaceLabel } from '../lib/order-place';
+import { orderRef } from '../lib/order-ref';
 
 /** Where a live event happened: "Terrace 4" / "Table 4" (events carry a table, or tableNumber + tableArea) */
 const eventPlace = (d) => (d?.table ? tableLabel(d.table)
@@ -254,7 +255,7 @@ export const WaiterTasks = () => {
 
         if (data.type === 'ORDER_READY') {
           playChime();
-          showToast(`${orderPlaceLabel(data.data)}: order ready`, 'success');
+          showToast(`${orderPlaceLabel(data.data)} · ${orderRef(data.data)}: order ready`, 'success');
         } else if (data.type === 'ORDER_ITEM_READY' && data.data?.ready) {
           playChime();
           showToast(`${eventPlace(data.data)}: ${data.data.label} ready to serve`, 'success');
@@ -270,7 +271,7 @@ export const WaiterTasks = () => {
           showToast(`${eventPlace(e)}: kitchen can't make ${(e.items || []).join(', ')} (${e.reason}). Please inform the guest.`, 'error');
         } else if (data.type === 'ORDER_PENDING_VERIFICATION') {
           playChime();
-          showToast(`${orderPlaceLabel(data.data)}: new order`, 'info');
+          showToast(`${orderPlaceLabel(data.data)} · ${orderRef(data.data)}: new order`, 'info');
         }
 
       }
@@ -667,6 +668,7 @@ export const WaiterTasks = () => {
                     <div className="mb-3 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">{order.table ? tableLabel(order.table) : orderPlaceLabel(order)}</span>
+                        <span className="rounded-md bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-xs font-bold tabular-nums text-zinc-700 dark:text-zinc-300">{orderRef(order)}</span>
                         <span className="text-xs text-zinc-400">{Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 60000)}m ago</span>
                         <CallCustomer phone={order.customerPhone} name={order.customerName} compact />
                       </div>
@@ -712,6 +714,7 @@ export const WaiterTasks = () => {
                     <div className="mb-3 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-lg font-extrabold text-zinc-900 dark:text-zinc-50">{order.table ? tableLabel(order.table) : orderPlaceLabel(order)}</span>
+                        <span className="rounded-md bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-xs font-bold tabular-nums text-zinc-700 dark:text-zinc-300">{orderRef(order)}</span>
                         <CallCustomer phone={order.customerPhone} name={order.customerName} compact />
                         {order.paymentModel === 'PREPAID' ? (
                           <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">

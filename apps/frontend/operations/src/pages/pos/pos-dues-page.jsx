@@ -7,6 +7,7 @@ import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { useAuthStore } from '../../store/authStore';
 import { useCheckoutBill } from './pos-invoice-pages';
 import { tableLabel } from '../../lib/tables';
+import { orderRef } from '../../lib/order-ref';
 
 const NOTES = ['Owner’s guest', 'Owner’s family', 'Staff meal', 'Regular — pays monthly', 'Company account'];
 const MANAGE_ROLES = ['STORE_MANAGER', 'TENANT_ADMIN', 'SUPER_ADMIN'];
@@ -90,7 +91,7 @@ export const PosDuesPage = () => {
   const account = accounts?.find(a => a.id === accountId);
   const label = isTable
     ? `${tableLabel({ tableNumber: bill?.session?.tableNumber, area: bill?.session?.tableArea }) || 'Table'} bill`
-    : `Order #${id.slice(-6).toUpperCase()}${bill?.table ? ` · ${tableLabel(bill.table)}` : ''}`;
+    : `Order ${orderRef(bill || { id })}${bill?.table ? ` · ${tableLabel(bill.table)}` : ''}`;
   const ready = account && guestValid && note.length >= 3 && amount > 0 && !summary?.isSettled;
 
   const submit = async (e) => {

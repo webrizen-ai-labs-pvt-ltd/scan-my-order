@@ -13,6 +13,7 @@ import { ORDER_STATUSES, statusTone } from './orders/order-status';
 import { StatusMovePanel } from './orders/order-detail-page';
 import { explainMove, statusLabel, friendlyStatusError, applyPath, actionHref } from '../lib/order-flow';
 import { tableLabel } from '../lib/tables';
+import { orderRef } from '../lib/order-ref';
 
 const PAYMENT_MODELS = ['PREPAID', 'POSTPAID'];
 const ORIGINS = ['POS', 'QR_MENU', 'KIOSK', 'AGGREGATOR'];
@@ -96,7 +97,7 @@ export const Orders = () => {
 
   /** Applies each status in `path` to one order in turn; stops at the first refusal */
   const runPath = async (order, path) => {
-    const ref = `#${order.id.slice(-6).toUpperCase()}`;
+    const ref = orderRef(order);
     setUpdatingOrderId(order.id);
     setFeedback({ text: '', error: false });
     let last = order.status;
@@ -142,7 +143,7 @@ export const Orders = () => {
           >
             <div className="relative flex-1">
               <Search01Icon size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-              <Input placeholder="Search by Order ID..." className="pl-10" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input placeholder="Order no. (#27, today) or ID..." className="pl-10" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -222,7 +223,7 @@ export const Orders = () => {
                 orders.map((order) => (
                   <React.Fragment key={order.id}>
                   <TableRow className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50" onClick={() => openOrder(order.id)}>
-                    <TableCell className="font-medium text-xs font-mono">{order.id.slice(-8).toUpperCase()}</TableCell>
+                    <TableCell className="font-semibold text-sm tabular-nums" title={`ID ${order.id}`}>{orderRef(order)}</TableCell>
                     <TableCell>{new Date(order.createdAt).toLocaleString()}</TableCell>
                     <TableCell>{order.table ? tableLabel(order.table) : order.origin}</TableCell>
                     <TableCell className="text-xs font-semibold">{order.paymentModel}</TableCell>

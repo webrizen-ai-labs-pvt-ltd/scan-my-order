@@ -1,4 +1,5 @@
 const { getPrismaClient } = require("../../lib/prisma");
+const { orderRef } = require("../../lib/order-ref");
 const { createHttpError } = require("../../middleware/error-handler");
 const { broadcastToCustomer } = require("../orders/sse-service");
 
@@ -286,7 +287,7 @@ async function previewWalletRedemption(customerId, storeId, subTotal, requestedC
 /**
  * Apply credits during order creation within a Prisma transaction
  */
-async function applyWalletCreditsOnOrder(tx, customerId, storeId, orderId, creditsAmount) {
+async function applyWalletCreditsOnOrder(tx, customerId, storeId, orderId, creditsAmount, orderNo = null) {
   if (creditsAmount <= 0) return 0;
 
   const wallet = await tx.customerStoreWallet.findUnique({
@@ -314,7 +315,7 @@ async function applyWalletCreditsOnOrder(tx, customerId, storeId, orderId, credi
       type: 'ORDER_REDEMPTION',
       amount: -creditsAmount,
       balanceAfter: newBalance,
-      description: `Redeemed on Order #${orderId.slice(-6).toUpperCase()}`
+      description: `Redeemed on Order ${orderRef({ id: orderId, orderNo })}`
     }
   });
 
@@ -435,7 +436,7 @@ async function creditOrderCashback(orderId) {
         type: 'ORDER_CASHBACK',
         amount: cashbackCredits,
         balanceAfter: updatedWallet.balance,
-        description: `${settings.cashbackPercentage}% Cashback on Order #${order.id.slice(-6).toUpperCase()}`
+        description: `${settings.cashbackPercentage}% Cashback on Order ${orderRef(order)}`
       }
     });
 

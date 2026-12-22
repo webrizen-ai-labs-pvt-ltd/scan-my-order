@@ -20,7 +20,8 @@ const {
   setOrderItemReady,
   serveOrderItem,
   recallOrder,
-  announceOrderDelay
+  announceOrderDelay,
+  markBillPrinted
 } = require("./order-service");
 const { verifyStoreAccess } = require("../menu/menu-service");
 const { requireFeature } = require("../billing/entitlements-service");
@@ -205,6 +206,13 @@ router.get("/:id", asyncHandler(async (req, res) => {
 // GET /api/stores/:storeId/orders/sessions/by-table/:tableId  (active session incl. PIN, for POS)
 router.get("/sessions/by-table/:tableId", asyncHandler(async (req, res) => {
   const result = await getActiveTableSession(req.user, req.params.storeId, req.params.tableId);
+  res.json(createApiResponse(result));
+}));
+
+// POST /api/stores/:storeId/orders/sessions/:sessionId/printed  (the table's bill was printed for the guests)
+router.post("/sessions/:sessionId/printed", asyncHandler(async (req, res) => {
+  assertNotKitchen(req.user);
+  const result = await markBillPrinted(req.user, req.params.storeId, req.params.sessionId);
   res.json(createApiResponse(result));
 }));
 

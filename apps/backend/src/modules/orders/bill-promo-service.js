@@ -1,4 +1,5 @@
 const { getPrismaClient } = require("../../lib/prisma");
+const { orderRef } = require("../../lib/order-ref");
 const { createHttpError } = require("../../middleware/error-handler");
 const { verifyStoreAccess } = require("../menu/menu-service");
 const { userRoles } = require("../../constants/roles");
@@ -89,7 +90,7 @@ async function saveOrderTotals(tx, order, totals, promoCodeId) {
       storeId: order.storeId,
       orderId: order.id,
       amount: walletRefund,
-      description: `Credits returned: promo applied to Order #${order.id.slice(-6).toUpperCase()}`
+      description: `Credits returned: promo applied to Order ${orderRef(order)}`
     });
   }
 }

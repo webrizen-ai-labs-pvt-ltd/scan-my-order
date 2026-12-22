@@ -14,6 +14,37 @@ const {
 // Active cron tasks map: `${storeId}:${jobKey}` => cronTask
 const activeCronTasks = new Map();
 
+// Last run of each job in this process: `${storeId}:${jobKey}` => { run, persistedAt, persisted }.
+// Cron runs (every 15-30 min for every store) only write to the database when something worth
+// keeping happened (status or summary changed, or an hour passed since the last write); the
+// Maintenance page still shows the latest run because it reads this map on top of the database.
+const lastRuns = new Map();
+const PERSIST_UNCHANGED_RUN_EVERY_MS = 60 * 60 * 1000;
+
+function shouldPersistRun(key, run, triggeredBy, now = Date.now()) {
+  if (triggeredBy !== 'CRON') return true;
+  const prev = lastRuns.get(key);
+  if (!prev || !prev.persisted) return true;
+  if (prev.persisted.status !== run.status || prev.persisted.summary !== run.summary) return true;
+  return now - prev.persistedAt >= PERSIST_UNCHANGED_RUN_EVERY_MS;
+}
+
+// Stored config with this process's newer (unwritten) last run laid over it
+function withLatestRun(storeId, jobKey, stored) {
+  const mem = lastRuns.get(`${storeId}:${jobKey}`);
+  if (!mem) return stored;
+  const storedAt = stored?.lastRunAt ? new Date(stored.lastRunAt).getTime() : 0;
+  if (mem.at <= storedAt) return stored;
+  return {
+    ...(stored || {}),
+    lastRunAt: new Date(mem.at).toISOString(),
+    lastRunStatus: mem.run.status,
+    lastRunSummary: mem.run.summary || null,
+    lastRunDurationMs: Number.isFinite(mem.run.durationMs) ? Math.round(mem.run.durationMs) : null,
+    lastRunError: mem.run.error || null
+  };
+}
+
 // Registry defaults overlaid with what the store saved
 function buildEffectiveConfig(jobKey, storedConfig) {
   const jobMeta = JOB_REGISTRY[jobKey];
@@ -46,18 +77,25 @@ function buildEffectiveConfig(jobKey, storedConfig) {
 
 async function getEffectiveJobConfig(storeId, jobKey) {
   if (!JOB_REGISTRY[jobKey]) return null;
-  return buildEffectiveConfig(jobKey, await getStoreConfig(storeId, jobKey));
+  return buildEffectiveConfig(jobKey, withLatestRun(storeId, jobKey, await getStoreConfig(storeId, jobKey)));
 }
 
 async function getAllStoreJobsEffective(storeId) {
   const stored = await getStoreAllConfigs(storeId);
-  return Object.keys(JOB_REGISTRY).map(jobKey => buildEffectiveConfig(jobKey, stored[jobKey]));
+  return Object.keys(JOB_REGISTRY).map(jobKey => buildEffectiveConfig(jobKey, withLatestRun(storeId, jobKey, stored[jobKey])));
 }
 
 // Recording a run must never turn a successful job into a failed one
-async function safeRecordJobRun(storeId, jobKey, run) {
+async function safeRecordJobRun(storeId, jobKey, run, triggeredBy = 'CRON') {
+  const key = `${storeId}:${jobKey}`;
+  const now = Date.now();
+  const prev = lastRuns.get(key);
+  const persist = shouldPersistRun(key, run, triggeredBy, now);
+  lastRuns.set(key, { at: now, run, persisted: prev?.persisted || null, persistedAt: prev?.persistedAt || 0 });
+  if (!persist) return;
   try {
     await recordJobRun(storeId, jobKey, run);
+    lastRuns.set(key, { at: now, run, persisted: { status: run.status, summary: run.summary }, persistedAt: now });
   } catch (err) {
     console.warn(`[Scheduler] Could not record run of ${jobKey} for ${storeId}:`, err.message);
   }
@@ -87,7 +125,7 @@ async function executeJob(jobKey, { storeId, tenantId, params, triggeredBy = 'CR
         status: 'SUCCESS',
         summary,
         durationMs
-      });
+      }, triggeredBy);
     }
 
     console.log(`[Scheduler] [${triggeredBy}] Completed ${jobKey} in ${durationMs}ms: ${summary}`);
@@ -108,7 +146,7 @@ async function executeJob(jobKey, { storeId, tenantId, params, triggeredBy = 'CR
         summary: `Error: ${err.message}`,
         durationMs,
         error: err.message
-      });
+      }, triggeredBy);
     }
 
     return {
@@ -201,7 +239,7 @@ async function startDynamicScheduler() {
   await importLegacyFileConfigs().catch(err => console.warn('[Scheduler] Legacy config import failed:', err.message));
 
   if (!env.jobs.enabled) {
-    console.log('[Scheduler] RUN_SCHEDULED_JOBS=false — scheduled jobs are off on this machine (manual runs still work).');
+    console.log('[Scheduler] Scheduled jobs are off on this machine (not the production server, or BACKGROUND_JOBS=off / RUN_SCHEDULED_JOBS=false). Manual runs still work.');
     return;
   }
   console.log('[Scheduler] Initializing dynamic multi-tenant cron scheduler...');
@@ -258,5 +296,9 @@ module.exports = {
   getEffectiveJobConfig,
   getAllStoreJobsEffective,
   updateAndRescheduleJob,
-  executeJob
+  executeJob,
+  // for tests
+  _shouldPersistRun: shouldPersistRun,
+  _withLatestRun: withLatestRun,
+  _safeRecordJobRun: safeRecordJobRun
 };

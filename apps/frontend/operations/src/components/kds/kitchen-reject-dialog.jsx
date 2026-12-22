@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Cancel01Icon, Alert01Icon, Loading03Icon, CheckmarkSquare02Icon, SquareIcon } from 'hugeicons-react';
 import api from '../../lib/api';
 import { tableLabel } from '../../lib/tables';
+import { orderRef } from '../../lib/order-ref';
 
 const REASONS = [
   { label: 'Out of stock', soldOut: true },
@@ -89,7 +90,7 @@ export const KitchenRejectDialog = ({ storeId, order, onClose, onDone }) => {
           <Alert01Icon size={26} />
           <div className="min-w-0 flex-1">
             <h2 id="kitchen-reject-title" className="text-xl font-black">Can’t make it</h2>
-            <p className="text-sm text-red-100">{where} · #{order.id.slice(-6).toUpperCase()}</p>
+            <p className="text-sm text-red-100">{where} · {orderRef(order)}</p>
           </div>
           <button type="button" aria-label="Close" disabled={busy} onClick={onClose} className="p-2 rounded-full hover:bg-red-800">
             <Cancel01Icon size={22} />

@@ -6,6 +6,7 @@ import api from '../../lib/api';
 import { orderGuestLabel, orderPlaceLabel } from '../../lib/order-place';
 import { apiErrorMessage } from './pos-toasts';
 import { CallCustomer } from '../call-customer';
+import { orderRef } from '../../lib/order-ref';
 
 // Live updates can be missed (a dropped connection, a busy network): the list also re-checks itself
 const RECHECK_MS = 20000;
@@ -116,7 +117,7 @@ export const OrderApprovals = ({ storeId, subscribe, toast }) => {
                 <span className="mx-1.5 text-zinc-400">·</span>
                 <span className="font-bold tabular-nums text-zinc-900 dark:text-zinc-100">₹{o.totalAmount}</span>
                 <span className="mx-1.5 text-zinc-400">·</span>
-                <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">#{o.id.slice(-6).toUpperCase()}</span>
+                <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400">{orderRef(o)}</span>
                 <div className="text-xs text-zinc-700 dark:text-zinc-300 truncate" title={itemsOf(o)}>{itemsOf(o)}</div>
                 <div className="text-xs text-zinc-600 dark:text-zinc-400">
                   Waiting {minutesAgo(o.createdAt) ? `${minutesAgo(o.createdAt)} min` : 'since just now'}

@@ -303,7 +303,7 @@ router.get("/stores/:storeId/orders/me", asyncHandler(async (req, res) => {
     const upi = resolveOfflineUpi(store);
     const latest = new Map(payments.map(p => [p.orderId, p]));
     for (const o of orders) {
-      if (latest.has(o.id)) o.guestUpi = guestUpiView(latest.get(o.id), upi);
+      if (latest.has(o.id)) o.guestUpi = guestUpiView(latest.get(o.id), upi, o);
     }
   }
 

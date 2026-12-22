@@ -805,6 +805,10 @@ model Order {
   id              String         @id @default(cuid())
   storeId         String
   store           Store          @relation(fields: [storeId], references: [id])
+  // Easy to say out loud: #1, #2, ... counted per store per business day (see OrderCounter).
+  // Null on orders placed before numbering started.
+  orderNo         Int?
+  orderDay        String?        // business day "YYYY-MM-DD" (India time, starts 4 AM)
   
   origin          OrderOrigin
   type            OrderType
@@ -897,6 +901,8 @@ model Order {
   updatedAt       DateTime       @updatedAt
 
   @@index([storeId, status])
+  // One number per store per day; also finds "#27 today" fast
+  @@unique([storeId, orderDay, orderNo])
   @@index([customerId])
   @@index([sessionId])
   @@index([tableSessionId])
@@ -1150,6 +1156,9 @@ model TableSession {
   pin             String             // 4-digit numeric PIN e.g. "4821"
   sessionToken    String?            @unique
   status          TableSessionStatus @default(ACTIVE)
+  // Set when the bill is printed for the guests. A later order at the table asks staff
+  // "same guests or new guests"; new guests get a new bill instead of joining this one.
+  billPrintedAt   DateTime?
   paymentMethod   PaymentMethod?
   cashAmount      Int?               @default(0)
   onlineAmount    Int?               @default(0)
@@ -1340,6 +1349,15 @@ model StoreJobConfig {
 
 // Permanent, append-only audit trail for everything that happens to an order or table bill.
 // There is intentionally no API to edit or delete these rows.
+/// Daily order number counter per store: one row per business day, bumped atomically
+model OrderCounter {
+  storeId String
+  day     String // "YYYY-MM-DD", India time, the day starts at 4 AM
+  last    Int    @default(0)
+
+  @@id([storeId, day])
+}
+
 model OrderEvent {
   id             String        @id @default(cuid())
   storeId        String

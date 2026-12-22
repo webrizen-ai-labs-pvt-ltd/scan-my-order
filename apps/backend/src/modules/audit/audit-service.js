@@ -22,6 +22,7 @@ const EVENT_LABELS = {
   PAYMENT_RECEIVED: "Payment received",
   PAYMENT_CONFIRMED: "Payment confirmed by staff",
   PAYMENT_WITHDRAWN: "Payment withdrawn",
+  BILL_PRINTED: "Bill printed for guests",
   BILL_SETTLED: "Bill settled",
   BILL_ON_DUES: "Put on dues",
   OVERPAID: "Paid more than the bill",
@@ -99,10 +100,16 @@ function describeItems(items = []) {
     }));
 }
 
+// Loads the order's daily number with each entry, so lists can say "#27"
+const ORDER_NUMBER = { order: { select: { orderNo: true, orderDay: true } } };
+
 function serializeEvent(e) {
   return {
     id: e.id,
     orderId: e.orderId,
+    // The order's daily number (#27) when the entry was loaded with it; null for old orders
+    orderNo: e.order?.orderNo ?? null,
+    orderDay: e.order?.orderDay ?? null,
     tableSessionId: e.tableSessionId,
     type: e.type,
     label: EVENT_LABELS[e.type] || e.type,
@@ -131,7 +138,7 @@ async function assertViewer(actor, storeId) {
 async function getOrderAudit(actor, storeId, orderId) {
   await assertViewer(actor, storeId);
   const prisma = getPrismaClient();
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { storeId: true, tableSessionId: true } });
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { storeId: true, tableSessionId: true, orderNo: true, orderDay: true } });
   if (!order || order.storeId !== storeId) throw createHttpError(404, "Order not found");
 
   const events = await prisma.orderEvent.findMany({
@@ -151,6 +158,8 @@ async function getOrderAudit(actor, storeId, orderId) {
 
   return {
     orderId,
+    orderNo: order.orderNo,
+    orderDay: order.orderDay,
     events: events.map(serializeEvent),
     summary: { totalEvents: events.length, editCount: edits.length, editsBy }
   };
@@ -160,7 +169,17 @@ function buildStoreFilter(storeId, query = {}) {
   const where = { storeId };
   if (query.type) where.type = { in: String(query.type).split(",").map(t => t.trim()).filter(Boolean) };
   if (query.actorId) where.actorId = query.actorId;
-  if (query.orderId) where.orderId = { contains: String(query.orderId).trim(), mode: "insensitive" };
+  if (query.orderId) {
+    const term = String(query.orderId).trim().replace(/^#/, "");
+    if (/^\d{1,6}$/.test(term)) {
+      // "#27": that order number today (or on any day in the chosen dates), or an id containing it
+      const { businessDay } = require("../../lib/order-ref");
+      const byNumber = query.from || query.to ? { orderNo: Number(term) } : { orderNo: Number(term), orderDay: businessDay() };
+      where.OR = [{ order: byNumber }, { orderId: { contains: term, mode: "insensitive" } }];
+    } else {
+      where.orderId = { contains: term, mode: "insensitive" };
+    }
+  }
   if (query.from || query.to) {
     where.createdAt = {};
     if (query.from) where.createdAt.gte = new Date(query.from);
@@ -181,7 +200,7 @@ async function listStoreAudit(actor, storeId, query = {}) {
 
   const [total, events, byActor] = await Promise.all([
     prisma.orderEvent.count({ where }),
-    prisma.orderEvent.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
+    prisma.orderEvent.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit, include: ORDER_NUMBER }),
     prisma.orderEvent.groupBy({
       by: ["actorId", "actorName", "actorRole", "type"],
       where: { ...where, type: { in: ["ITEMS_EDITED", "ORDER_CANCELLED", "ITEMS_REJECTED", "REFUND_ISSUED", "INVOICE_CANCELLED", "PAYMENT_CONFIRMED"] } },
@@ -278,7 +297,8 @@ async function listLeakages(actor, storeId, query = {}) {
   const rows = await getPrismaClient().orderEvent.findMany({
     where: { storeId, type: { in: LEAK_EVENT_TYPES }, createdAt: { gte: from, lte: to } },
     orderBy: { createdAt: "desc" },
-    take: MAX
+    take: MAX,
+    include: ORDER_NUMBER
   });
 
   const totals = new Map(LEAK_CATEGORIES.map(c => [c.key, { ...c, count: 0, amount: 0 }]));
@@ -334,12 +354,14 @@ async function exportStoreAuditCsv(actor, storeId, query = {}) {
   const events = await getPrismaClient().orderEvent.findMany({
     where: buildStoreFilter(storeId, query),
     orderBy: { createdAt: "asc" },
-    take: 20000
+    take: 20000,
+    include: ORDER_NUMBER
   });
-  const header = ["Time", "Order", "Table bill", "Action", "Source", "By", "Role", "Reason", "Amount before", "Amount after", "Details"];
+  const header = ["Time", "Order", "Order no.", "Table bill", "Action", "Source", "By", "Role", "Reason", "Amount before", "Amount after", "Details"];
   const rows = events.map(e => [
     e.createdAt.toISOString(),
     e.orderId,
+    e.order?.orderNo != null ? `#${e.order.orderNo} (${e.order.orderDay})` : "",
     e.tableSessionId,
     EVENT_LABELS[e.type] || e.type,
     e.source,

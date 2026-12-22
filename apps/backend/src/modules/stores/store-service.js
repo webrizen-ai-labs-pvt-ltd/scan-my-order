@@ -550,9 +550,10 @@ async function getStoreFloorStatus(actor, storeId) {
         },
         orderBy: { createdAt: 'desc' }
       },
+      // Newest first: after a printed bill, a table can have that bill plus a newer one
       sessions: {
         where: { status: 'ACTIVE' },
-        take: 1
+        orderBy: { createdAt: 'desc' }
       },
       reservations: {
         where: {
@@ -628,6 +629,8 @@ async function getStoreFloorStatus(actor, storeId) {
       status,
       activePin: activeSession?.pin || null,
       activeSessionId: activeSession?.id || null,
+      billPrintedAt: activeSession?.billPrintedAt || null,
+      openBills: tbl.sessions?.length || 0,
       unpaidTotal,
       // Guests still seated but the bill is paid: show it, so staff free the table
       isPaid: Boolean(activeSession || activeOrder) && unpaidTotal === 0,

@@ -62,6 +62,8 @@ async function getFeedback(storeId) {
       order: {
         select: {
           id: true,
+          orderNo: true,
+          orderDay: true,
           table: { select: { tableNumber: true, area: true } }
         }
       }

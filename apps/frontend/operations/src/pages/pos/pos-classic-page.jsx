@@ -21,6 +21,8 @@ import { usePrintStations } from '../../lib/use-print-stations';
 import { handOverPackagedOrder } from '../../lib/packaged';
 import { groupTablesByArea, tableLabel } from '../../lib/tables';
 import { PromoPicker } from '../../components/payments/promo-picker';
+import { withBillChoice } from '../../components/tables/bill-printed-choice';
+import { markBillPrinted } from '../../lib/bill-printed';
 
 /*
  * Classic billing: everything on one screen, the way counter staff are used to working.
@@ -215,7 +217,7 @@ export const PosClassicPage = () => {
   /* ---------- placing orders and settling bills ---------- */
 
   const placeOrder = async (paymentModel) => {
-    const res = await api.post(`/stores/${storeId}/orders`, {
+    const res = await withBillChoice((extra) => api.post(`/stores/${storeId}/orders`, {
       type: orderType,
       paymentModel,
       customerName: customerName.trim() || undefined,
@@ -223,7 +225,8 @@ export const PosClassicPage = () => {
       tableId: orderType === 'DINE_IN' ? tableId : undefined,
       promoCode: promo?.code,
       items: toOrderItems(lines, notes),
-    });
+      ...extra,
+    }));
     return res.data.data;
   };
 
@@ -339,6 +342,8 @@ export const PosClassicPage = () => {
     setBusy('BILL');
     try {
       await printBillFor({ tableSessionId: running.id });
+      // Handed to the guests unpaid: the next order at this table asks "same or new guests?"
+      markBillPrinted(storeId, running.id);
     } catch (err) {
       toast(apiErrorMessage(err, 'Could not print the bill'), 'error');
     } finally {

@@ -20,6 +20,7 @@ import { usePushNotifications } from '../hooks/use-push-notifications';
 import { announceOrderFinished } from '../lib/review-events';
 import { UpiPaySheet } from './upi-pay-sheet';
 import { tableLabel } from '../lib/table-label';
+import { orderRef, payCode } from '../lib/order-ref';
 
 const STATUS_MAPPING = {
   DRAFT: { label: 'Draft', icon: Time02Icon, color: 'text-zinc-500', bg: 'bg-zinc-100' },
@@ -152,7 +153,7 @@ export const LiveOrders = ({ storeId, tableNumber, tableArea = null, activeSessi
           const statusLabel = STATUS_MAPPING[status]?.label || 'Order Update';
           setToastNotification({
             title: `Order Update: ${statusLabel}`,
-            body: `Order #${data.data?.id?.slice(-6).toUpperCase()} is now ${statusLabel.toLowerCase()}.`,
+            body: `Order ${orderRef(data.data)} is now ${statusLabel.toLowerCase()}.`,
             id: Date.now()
           });
           setTimeout(() => setToastNotification(null), 5000);
@@ -348,7 +349,7 @@ export const LiveOrders = ({ storeId, tableNumber, tableArea = null, activeSessi
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="text-xs font-mono text-zinc-500">Order #{order.id.slice(-5).toUpperCase()}</p>
+                          <p className="text-sm font-black tabular-nums text-zinc-700 dark:text-zinc-300">Order {orderRef(order)}</p>
                           <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">₹{order.totalAmount}</p>
                         </div>
                       </div>
@@ -360,7 +361,7 @@ export const LiveOrders = ({ storeId, tableNumber, tableArea = null, activeSessi
                     {(() => {
                       // Paying by UPI to the store, or at the counter
                       const upi = order.guestUpi;
-                      const code = `SMO-${order.id.slice(-6).toUpperCase()}`;
+                      const code = upi?.code || payCode(order);
                       let line = null;
                       if (order.guestPayMethod === 'COUNTER' && order.status === 'PENDING_PAYMENT') {
                         line = <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Pay ₹{order.totalAmount} at the counter <span className="font-mono text-xs font-semibold text-zinc-500">· {code}</span></p>;

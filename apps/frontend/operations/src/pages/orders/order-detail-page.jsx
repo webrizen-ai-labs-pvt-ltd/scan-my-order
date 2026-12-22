@@ -17,6 +17,7 @@ import {
   explainMove, nextStep, statusLabel, friendlyStatusError, applyPath, actionHref, ACTION_LABEL,
 } from '../../lib/order-flow';
 import { tableLabel } from '../../lib/tables';
+import { orderRef } from '../../lib/order-ref';
 
 const money = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const PAY_LABEL = { CASH: 'Cash', CARD: 'Card', UPI_OFFLINE: 'UPI', RAZORPAY: 'Online (UPI/Card)', DUES: 'Dues' };
@@ -131,7 +132,7 @@ export const OrderDetailPage = () => {
           </Button>
           <div className="min-w-0">
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50 truncate">
-              Order #{orderId.slice(-6).toUpperCase()}
+              Order {orderRef(order || { id: orderId })}
               {order && <span className="font-normal text-zinc-500"> · {order.table ? tableLabel(order.table) : order.origin}</span>}
             </h1>
             {order && <p className="text-xs text-zinc-500">{new Date(order.createdAt).toLocaleString()} · {order.paymentModel}</p>}
@@ -371,7 +372,7 @@ export const OrderDetailPage = () => {
         storeName={store?.name}
         order={comping ? order : null}
         onClose={() => setComping(false)}
-        onSent={(created) => setFeedback({ text: `Complimentary order #${created.id.slice(-6).toUpperCase()} sent to the kitchen.`, error: false })}
+        onSent={(created) => setFeedback({ text: `Complimentary order ${orderRef(created)} sent to the kitchen.`, error: false })}
       />
 
       {/* Printed through print-receipt; never shown */}

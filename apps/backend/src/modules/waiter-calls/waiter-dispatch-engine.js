@@ -9,12 +9,21 @@ const { tableLabel } = require("../../lib/table-label");
  * tried, escalation level, when it moves on), and waiter availability in WaiterPresence, so a
  * restart or a deploy never drops a call.
  *
- * Escalation: a sweeper looks for calls whose 60 s ran out every few seconds. Each escalation is
- * claimed with a conditional update, so it happens once even if two servers run during a deploy.
+ * Escalation: the process remembers when the next call's 60 s run out (escalateAt) and sweeps
+ * right then, instead of asking the database every few seconds. A safety sweep still runs every
+ * minute (calls paged by another server during a deploy, or anything this process missed), and
+ * one runs at start-up, so a restart never drops a call. Each escalation is claimed with a
+ * conditional update, so it happens once even if two servers run during a deploy.
  */
 
 const ANSWER_WITHIN_MS = 60 * 1000;
-const SWEEP_EVERY_MS = 5 * 1000;
+// Longest gap between two sweeps when nothing is known to be due
+const SAFETY_SWEEP_MS = 60 * 1000;
+// After a failed sweep (database unreachable), try again this soon
+const RETRY_AFTER_ERROR_MS = 5 * 1000;
+// Sweep this long after a deadline, so the call is surely due by then
+const DUE_GRACE_MS = 250;
+const SWEEP_BATCH = 50;
 // escalationLevel: 0 = first waiter, 1 = passed on to another waiter (however many times), 2 = manager.
 // Re-pages stop at 1, so 2 always means the manager has it (no waiter assigned, nobody left to try).
 const REPAGED_LEVEL = 1;
@@ -145,6 +154,7 @@ async function dispatchCall(call, tableNumber, note = '') {
     ? { assignedWaiterId: best.id, assignedAt: now, escalationLevel: 0, attemptedWaiterIds: [best.id], escalateAt: new Date(now.getTime() + ANSWER_WITHIN_MS) }
     : { assignedWaiterId: null, assignedAt: now, escalationLevel: MANAGER_LEVEL, attemptedWaiterIds: [], escalateAt: null };
   const claim = await prisma.waiterCall.updateMany({ where: { id: call.id, status: 'PENDING' }, data });
+  if (claim.count > 0 && data.escalateAt) noteEscalationDue(data.escalateAt);
 
   const state = {
     assignedWaiterId: data.assignedWaiterId,
@@ -198,6 +208,7 @@ async function escalateCall(call) {
     data
   });
   if (claim.count === 0) return;
+  if (data.escalateAt) noteEscalationDue(data.escalateAt);
 
   if (next) {
     broadcastToStore(storeId, "WAITER_CALL_ESCALATED", {
@@ -249,39 +260,98 @@ function notifyManager({ callId, storeId, tableId, tableNumber, tableArea = null
   }).catch(() => {});
 }
 
+/* ---------- escalation timing ---------- */
+
 let sweepTimer = null;
+let sweeperRunning = false;
 let sweeping = false;
+let sweepAgain = false;
+// Earliest escalateAt this process knows of (ms), Infinity when none
+let nextDueAt = Infinity;
 
-/** Escalates every call whose waiter didn't answer in time */
-async function sweepDueEscalations() {
-  if (sweeping) return;
-  sweeping = true;
-  try {
-    const due = await getPrismaClient().waiterCall.findMany({
-      where: { status: 'PENDING', escalateAt: { lte: new Date() } },
-      include: { table: { select: { tableNumber: true, area: true } } },
-      orderBy: { escalateAt: 'asc' },
-      take: 50
-    });
-    for (const call of due) {
-      await escalateCall(call).catch(err => console.error(`[Waiter calls] escalation failed for ${call.id}:`, err.message));
-    }
-  } catch (err) {
-    console.error('[Waiter calls] escalation sweep failed:', err.message);
-  } finally {
-    sweeping = false;
-  }
-}
+function clock() { return Date.now(); }
 
-function startDispatchSweeper() {
-  if (sweepTimer) return;
-  sweepTimer = setInterval(sweepDueEscalations, SWEEP_EVERY_MS);
+/** Arms the single timer: at the next known deadline, or the safety sweep, whichever is first */
+function scheduleNextSweep() {
+  if (!sweeperRunning) return;
+  clearTimeout(sweepTimer);
+  const now = clock();
+  const safetyAt = now + SAFETY_SWEEP_MS;
+  const delay = nextDueAt <= safetyAt ? Math.max(0, nextDueAt - now) + DUE_GRACE_MS : SAFETY_SWEEP_MS;
+  sweepTimer = setTimeout(runScheduledSweep, delay);
   sweepTimer.unref?.();
 }
 
-function stopDispatchSweeper() {
-  clearInterval(sweepTimer);
+/** A call now has until `at` to be answered: make sure we sweep then */
+function noteEscalationDue(at) {
+  const t = new Date(at).getTime();
+  if (!Number.isFinite(t) || t >= nextDueAt) return;
+  nextDueAt = t;
+  if (!sweeping) scheduleNextSweep(); // a running sweep re-arms the timer when it finishes
+}
+
+async function runScheduledSweep() {
   sweepTimer = null;
+  await sweepDueEscalations();
+}
+
+/**
+ * Escalates every call whose waiter didn't answer in time, and learns when the next one is due.
+ * One query: the earliest PENDING calls with a deadline, due or not.
+ */
+async function sweepDueEscalations() {
+  if (sweeping) { sweepAgain = true; return; }
+  sweeping = true;
+  // Deadlines noted from here on (new calls, re-pages below) are kept; the rest come from the query
+  nextDueAt = Infinity;
+  try {
+    const now = clock();
+    const calls = await getPrismaClient().waiterCall.findMany({
+      where: { status: 'PENDING', escalateAt: { not: null } },
+      include: { table: { select: { tableNumber: true, area: true } } },
+      orderBy: { escalateAt: 'asc' },
+      take: SWEEP_BATCH
+    });
+    let upcoming = Infinity;
+    let dueCount = 0;
+    for (const call of calls) {
+      const at = new Date(call.escalateAt).getTime();
+      if (at > now) { upcoming = at; break; } // sorted, so this is the next deadline
+      dueCount++;
+      await escalateCall(call).catch(err => console.error(`[Waiter calls] escalation failed for ${call.id}:`, err.message));
+    }
+    // A full batch of due calls: there may be more, sweep again straight away
+    if (dueCount === SWEEP_BATCH) upcoming = clock();
+    nextDueAt = Math.min(nextDueAt, upcoming);
+  } catch (err) {
+    console.error('[Waiter calls] escalation sweep failed:', err.message);
+    nextDueAt = Math.min(nextDueAt, clock() + RETRY_AFTER_ERROR_MS);
+  } finally {
+    sweeping = false;
+  }
+  if (sweepAgain) {
+    sweepAgain = false;
+    nextDueAt = Math.min(nextDueAt, clock());
+  }
+  scheduleNextSweep();
+}
+
+function startDispatchSweeper() {
+  if (sweeperRunning) return;
+  if (!require("../../lib/background-jobs").backgroundJobsEnabled()) {
+    console.log('[Waiter calls] escalation sweeper is off here (not the production server; set BACKGROUND_JOBS=on to run it)');
+    return;
+  }
+  sweeperRunning = true;
+  // Calls whose time ran out while the server was down are escalated now
+  sweepDueEscalations();
+}
+
+function stopDispatchSweeper() {
+  sweeperRunning = false;
+  clearTimeout(sweepTimer);
+  sweepTimer = null;
+  nextDueAt = Infinity;
 }
 
 module.exports = {
@@ -289,9 +359,14 @@ module.exports = {
   dispatchCall,
   escalateCall,
   sweepDueEscalations,
+  noteEscalationDue,
   startDispatchSweeper,
   stopDispatchSweeper,
   recordWaiterCompleted,
   setWaiterAvailability,
-  getWaiterAvailability
+  getWaiterAvailability,
+  // for tests
+  _sweeperState: () => ({ nextDueAt, running: sweeperRunning, armed: Boolean(sweepTimer) }),
+  SAFETY_SWEEP_MS,
+  ANSWER_WITHIN_MS
 };

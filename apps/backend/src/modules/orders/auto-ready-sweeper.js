@@ -130,20 +130,17 @@ async function sweepAutoReady(deps = {}) {
 
 /**
  * Dev machines share the live database, so the timer must never run there by accident:
- * it runs in production (NODE_ENV=production) unless AUTO_READY_TIMER=off,
- * and anywhere else only with AUTO_READY_TIMER=on.
+ * AUTO_READY_TIMER=on/off decides if set; otherwise BACKGROUND_JOBS=on/off; otherwise it runs
+ * only on the production server (see lib/background-jobs).
  */
 function autoReadyEnabled() {
-  const flag = String(process.env.AUTO_READY_TIMER || '').toLowerCase();
-  if (flag === 'off') return false;
-  if (flag === 'on') return true;
-  return process.env.NODE_ENV === 'production';
+  return require("../../lib/background-jobs").jobEnabled('AUTO_READY_TIMER');
 }
 
 function startAutoReadySweeper() {
   if (sweepTimer) return;
   if (!autoReadyEnabled()) {
-    console.log('[Auto-ready] timer is off here (NODE_ENV is not production; set AUTO_READY_TIMER=on to run it)');
+    console.log('[Auto-ready] timer is off here (not the production server; set AUTO_READY_TIMER=on or BACKGROUND_JOBS=on to run it)');
     return;
   }
   sweepTimer = setInterval(() => { sweepAutoReady().catch(() => {}); }, SWEEP_EVERY_MS);

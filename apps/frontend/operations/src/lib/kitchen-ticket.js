@@ -8,6 +8,7 @@
 
 import { printForRole, setDevicePaper, devicePaper } from './printing';
 import { listPrinters } from './direct-printer';
+import { orderRef } from './order-ref';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPE_LABEL = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
@@ -37,6 +38,8 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
   // Packaged items (water, cans, dips) need no cooking, so they stay off the kitchen ticket
   const items = (order.items || []).filter(i => i.status !== 'REJECTED' && !i.menuItem?.isPackaged);
   const count = items.reduce((s, i) => s + i.quantity, 0);
+  // "#27": the daily number staff call out (old orders: their short code)
+  const ref = orderRef(order);
 
   const rows = items.map(i => {
     const name = i.customName || i.menuItem?.name || 'Item';
@@ -54,7 +57,7 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
   }).join('');
 
   return `<!doctype html>
-<html><head><meta charset="utf-8"><title>KOT ${esc(order.id.slice(-4).toUpperCase())}</title>
+<html><head><meta charset="utf-8"><title>KOT ${esc(ref)}</title>
 <style>
   @page { size: ${p.page} auto; margin: 0; }
   * { box-sizing: border-box; }
@@ -64,6 +67,7 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
   .banner { border: 2px solid #000; text-align: center; font-weight: 700; padding: 1mm 0; margin-bottom: 2mm; letter-spacing: 1px; }
   .kicker { font-size: ${p.text}; font-weight: 700; letter-spacing: 2px; }
   .where { font-size: ${p.title}; font-weight: 800; line-height: 1.1; margin: 1mm 0; }
+  .orderno { font-size: ${p.title}; font-weight: 800; line-height: 1.1; margin: 1mm 0; border: 2px solid #000; padding: 0.5mm 0; }
   .meta { display: flex; justify-content: space-between; gap: 2mm; }
   .rule { border-top: 1px dashed #000; margin: 2mm 0; }
   .rule.solid { border-top: 2px solid #000; }
@@ -82,10 +86,11 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
   <div class="center">
     <div class="kicker">${stationName ? esc(stationName.toUpperCase()) : 'KITCHEN ORDER'}</div>
     <div class="where">${esc(where)}</div>
+    <div class="orderno">ORDER ${esc(ref)}</div>
     ${storeName ? `<div>${esc(storeName)}</div>` : ''}
   </div>
   <div class="rule solid"></div>
-  <div class="meta"><span>#${esc(order.id.slice(-4).toUpperCase())} · ${esc(TYPE_LABEL[order.type] || order.type || '')}</span><span>${esc(SOURCE_LABEL[order.origin] || '')}</span></div>
+  <div class="meta"><span>${esc(TYPE_LABEL[order.type] || order.type || '')}</span><span>${esc(SOURCE_LABEL[order.origin] || '')}</span></div>
   <div class="meta"><span>${esc(timeLabel(order.createdAt))}</span><span>${order.staff?.name ? esc(order.staff.name) : ''}</span></div>
   <div class="rule"></div>
   ${rows || '<div class="center">No items</div>'}

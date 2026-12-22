@@ -62,9 +62,10 @@ async function getTables(actor, storeId) {
         orderBy: { createdAt: 'desc' },
         take: 1
       },
+      // Newest first: after a printed bill, a table can have that bill plus a newer one
       sessions: {
         where: { status: 'ACTIVE' },
-        take: 1
+        orderBy: { createdAt: 'desc' }
       },
       waiterCalls: {
         where: {
@@ -166,6 +167,8 @@ async function getTables(actor, storeId) {
       activePin: activeSession?.pin || null,
       activeSessionId: activeSession?.id || null,
       activeSessionCreatedAt: activeSession?.createdAt || null,
+      billPrintedAt: activeSession?.billPrintedAt || null,
+      openBills: tbl.sessions?.length || 0,
       createdAt: tbl.createdAt,
       updatedAt: tbl.updatedAt
     };
@@ -509,6 +512,14 @@ async function moveTableBill(actor, storeId, fromTableId, input = {}) {
     // Same lock new orders take, so a guest ordering at either table can't slip in mid-move
     for (const id of [fromTableId, toTableId].sort()) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`table_session:${id}`}))`;
+    }
+    // A table holding a printed bill plus a newer one (new guests): which bill moves is unclear, so refuse
+    const openBills = await tx.tableSession.groupBy({ by: ['tableId'], where: { storeId, tableId: { in: [fromTableId, toTableId] }, status: 'ACTIVE' }, _count: { _all: true } });
+    const busy = openBills.find(g => g._count._all > 1);
+    if (busy) {
+      const t = busy.tableId === fromTableId ? from : to;
+      const { tableLabel } = require("../../lib/table-label");
+      throw createHttpError(409, `${tableLabel(t)} has two open bills: a printed one still to be paid, and a newer one. Collect the printed bill first, then move.`, { code: "TABLE_HAS_TWO_BILLS" });
     }
     const fromSession = await tx.tableSession.findFirst({ where: { storeId, tableId: fromTableId, status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } });
     const fromOrders = await tx.order.findMany({ where: { storeId, tableId: fromTableId, ...ENGAGING_ORDERS }, select: { id: true } });

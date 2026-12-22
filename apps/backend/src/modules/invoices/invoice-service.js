@@ -182,6 +182,9 @@ async function buildSnapshot(prisma, storeId, ref) {
       // Tables in an area print as "Terrace 4"
       tableArea,
       orderIds: orders.map(o => o.id),
+      // Daily order numbers (#27) on this bill; null for orders from before numbering
+      orderNos: orders.map(o => o.orderNo ?? null),
+      orderDay: orders[0]?.orderDay || null,
       lines: [...lineMap.values()],
       subTotal,
       discount,

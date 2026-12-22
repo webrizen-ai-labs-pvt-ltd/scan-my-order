@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@smo/ui';
 import { Cancel01Icon, Loading03Icon, Money01Icon, QrCodeIcon, SmartPhone01Icon, CheckmarkCircle02Icon, NoteEditIcon } from 'hugeicons-react';
 import api from '../../lib/api';
+import { orderRef } from '../../lib/order-ref';
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const errorText = (err, fallback) => err?.response?.data?.error?.message || err?.message || fallback;
@@ -114,7 +115,7 @@ export const RefundDialog = ({ storeId, orderId, label, onClose, onChanged, asPa
         <div className="px-5 pt-5 pb-3 flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id="refund-title" className="text-base font-black">Refund guest</h2>
-            <p className="text-xs text-zinc-500">{label || `Order #${orderId.slice(-6).toUpperCase()}`}</p>
+            <p className="text-xs text-zinc-500">{label || `Order ${orderRef({ id: orderId })}`}</p>
           </div>
           <button type="button" aria-label="Close" disabled={busy} onClick={onClose} className="p-1.5 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400">
             <Cancel01Icon size={16} />

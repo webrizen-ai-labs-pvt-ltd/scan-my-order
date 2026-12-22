@@ -11,6 +11,7 @@ import { ModifierDialog } from '../../components/pos/modifier-dialog';
 import { PosIngredientCustomizerModal } from '../../components/pos-ingredient-customizer-modal';
 import { apiErrorMessage } from '../../components/pos/pos-toasts';
 import { tableLabel } from '../../lib/tables';
+import { withBillChoice } from '../../components/tables/bill-printed-choice';
 
 const tableBadge = (t) => {
   if (t.isOccupied) return { label: t.activePin ? `Occupied · PIN ${t.activePin}` : 'Occupied', tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20' };
@@ -134,7 +135,7 @@ export const PosTerminalPage = () => {
         items: toOrderItems(lines, notes),
         payNow: mode === 'QUICK_CASH' ? { channel: 'CASH' } : undefined,
       };
-      const res = await api.post(`/stores/${storeId}/orders`, payload);
+      const res = await withBillChoice((extra) => api.post(`/stores/${storeId}/orders`, { ...payload, ...extra }));
       const { order } = res.data.data;
       const tableName = selectedTable ? tableLabel(selectedTable) : '';
       cart.clear();

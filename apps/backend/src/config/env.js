@@ -94,9 +94,10 @@ const env = {
     apiKey: process.env.CHRONON_API_KEY
   },
   jobs: {
-    // Set RUN_SCHEDULED_JOBS=false on every machine except one (e.g. local dev laptops)
-    // so jobs don't run twice against a shared database. Manual runs still work.
+    // Cron jobs run where background jobs run (production server, or BACKGROUND_JOBS=on; see
+    // lib/background-jobs). RUN_SCHEDULED_JOBS=false still switches them off. Manual runs still work.
     enabled: String(process.env.RUN_SCHEDULED_JOBS ?? 'true').toLowerCase() !== 'false'
+      && require("../lib/background-jobs").backgroundJobsEnabled()
   },
   apps: {
     apiUrl: process.env.API_URL || "http://localhost:8000",

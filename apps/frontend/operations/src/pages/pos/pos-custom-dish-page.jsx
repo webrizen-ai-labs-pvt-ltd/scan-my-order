@@ -200,7 +200,7 @@ export const PosCustomDishPage = () => {
   });
 
   const destination = editOrderId
-    ? `Order #${editOrderId.slice(-6).toUpperCase()} (editing)`
+    ? 'The order being edited'
     : cartOrderType === 'TAKEAWAY' ? 'Current takeaway order' : cartTable ? `Current order · ${tableLabel(cartTable)}` : 'Current order';
   const dietaryMeta = DIETARY.find(d => d.id === dietary);
 

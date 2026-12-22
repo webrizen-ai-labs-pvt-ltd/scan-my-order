@@ -307,7 +307,7 @@ async function listReviews(actor, storeId, query = {}) {
       take: limit,
       include: {
         items: { include: { menuItem: { select: { name: true } } } },
-        orders: { select: { id: true, type: true, table: { select: { area: true } } } }
+        orders: { select: { id: true, orderNo: true, orderDay: true, type: true, table: { select: { area: true } } } }
       }
     }),
     prisma.menuItem.findMany({
@@ -344,6 +344,8 @@ async function listReviews(actor, storeId, query = {}) {
       orderTotal: r.orderTotal,
       createdAt: r.createdAt,
       orderIds: r.orders.map(o => o.id),
+      // Each order's daily number, for "#27" links (old orders: null)
+      orders: r.orders.map(o => ({ id: o.id, orderNo: o.orderNo, orderDay: o.orderDay })),
       items: r.items.map(i => ({ name: i.menuItem?.name || "Dish", rating: i.rating }))
     })),
     pagination: { total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) },

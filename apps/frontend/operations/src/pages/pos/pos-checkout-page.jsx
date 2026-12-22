@@ -18,6 +18,9 @@ import { useAuthStore } from '../../store/authStore';
 import { PromoChoice } from '../../components/payments/promo-choice';
 import { PROMO_ROLES, promoStateOf } from '../../lib/promo';
 import { tableLabel } from '../../lib/tables';
+import { withBillChoice } from '../../components/tables/bill-printed-choice';
+import { markBillPrinted } from '../../lib/bill-printed';
+import { orderRef } from '../../lib/order-ref';
 
 const BillLines = ({ items }) => (
   <div className="flex flex-col divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -175,14 +178,15 @@ export const PosCheckoutPage = () => {
     setDraftBusy(true);
     const invoiceRequest = cart.invoiceRequest; // read before the cart is cleared
     try {
-      const res = await api.post(`/stores/${storeId}/orders`, {
+      const res = await withBillChoice((extra) => api.post(`/stores/${storeId}/orders`, {
         type: cart.orderType,
         paymentModel: 'PREPAID',
         customerName: cart.customerName.trim() || undefined,
         tableId: cart.orderType === 'DINE_IN' ? cart.tableId : undefined,
         promoCode: cart.promo?.code,
         items: toOrderItems(cart.lines, cart.notes),
-      });
+        ...extra,
+      }));
       const { order } = res.data.data;
 
       // Corporate details chosen on the draft belong to the order before it is paid,
@@ -297,7 +301,7 @@ export const PosCheckoutPage = () => {
     ? `New order${draftTable ? ` · ${tableLabel(draftTable)}` : cart.orderType === 'TAKEAWAY' ? ' · Takeaway' : ''}`
     : isTable
       ? `${tableLabel({ tableNumber: bill?.session?.tableNumber, area: bill?.session?.tableArea }) || 'Table'} · Bill`
-      : `Order #${id.slice(-6).toUpperCase()}${bill?.table ? ` · ${tableLabel(bill.table)}` : bill ? ' · Takeaway' : ''}`;
+      : `Order ${orderRef(bill || { id })}${bill?.table ? ` · ${tableLabel(bill.table)}` : bill ? ' · Takeaway' : ''}`;
 
   const shownBill = isDraft ? draftBill : bill;
 
@@ -323,6 +327,8 @@ export const PosCheckoutPage = () => {
     flushSync(() => setPrintQr(qr));
     printReceipt(billPrintRef.current);
     flushSync(() => setPrintQr(null));
+    // An unpaid table bill handed to the guests: the next order there asks "same or new guests?"
+    if (isTable && bill?.session?.status === 'ACTIVE') markBillPrinted(storeId, id);
   };
 
   /**
