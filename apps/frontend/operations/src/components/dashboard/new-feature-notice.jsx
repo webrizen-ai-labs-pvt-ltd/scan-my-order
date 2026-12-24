@@ -6,19 +6,28 @@ import { Cancel01Icon } from 'hugeicons-react';
 const NOTICE_ID = 'auto-serve-2026-12';
 const MANAGERS = ['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER'];
 
-const wasClosed = (key) => {
-  try { return localStorage.getItem(key) === 'closed'; } catch { return false; }
+// Closed once: it comes back a day later as a reminder. Closed twice: it never comes back.
+const CLOSES_FOR_GOOD = 2;
+const REMIND_AFTER_MS = 24 * 60 * 60 * 1000;
+
+const readCloses = (key) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    return { count: Number(saved?.count) || 0, at: Number(saved?.at) || 0 };
+  } catch { return { count: 0, at: 0 }; }
 };
 
-/** Tells managers about a new feature on top of the dashboard, until they close it on this device. */
+const isHidden = ({ count, at }) => count >= CLOSES_FOR_GOOD || (count > 0 && Date.now() - at < REMIND_AFTER_MS);
+
+/** Tells managers about a new feature on top of the dashboard. Closes are remembered per person, on this device. */
 export const NewFeatureNotice = ({ user, storeId }) => {
   const key = `smo-notice:${NOTICE_ID}:${user?.id || ''}`;
-  const [closed, setClosed] = useState(() => wasClosed(key));
+  const [closed, setClosed] = useState(() => isHidden(readCloses(key)));
 
   if (closed || !storeId || !MANAGERS.includes(user?.role)) return null;
 
   const close = () => {
-    try { localStorage.setItem(key, 'closed'); } catch { /* closed for this visit only */ }
+    try { localStorage.setItem(key, JSON.stringify({ count: readCloses(key).count + 1, at: Date.now() })); } catch { /* closed for this visit only */ }
     setClosed(true);
   };
 
