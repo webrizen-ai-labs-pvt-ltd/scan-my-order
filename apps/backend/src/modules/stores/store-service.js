@@ -341,6 +341,14 @@ async function updateStore(actor, storeId, input) {
     }
     contactExtras.autoReadyMinutes = minutes;
   }
+  // Serve timer: minutes until a Ready table order counts as served by itself (0 = off)
+  if (input.autoServeMinutes !== undefined) {
+    const minutes = Number(input.autoServeMinutes);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 120) {
+      throw createHttpError(400, "Auto-serve time must be a whole number of minutes from 0 (off) to 120");
+    }
+    contactExtras.autoServeMinutes = minutes;
+  }
   // Print stations (kitchen, bar, counter...): which kitchen tickets each device prints
   if (input.printStations !== undefined) {
     contactExtras.printStations = await cleanPrintStations(prisma, storeId, input.printStations);

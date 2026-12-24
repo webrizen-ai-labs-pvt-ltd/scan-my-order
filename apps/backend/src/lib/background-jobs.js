@@ -1,6 +1,6 @@
 /**
  * Whether this process runs background loops (cron jobs, waiter-call escalation, payment
- * reconciliation, kitchen auto-ready timer).
+ * reconciliation, auto-ready and auto-serve timers).
  *
  * Dev machines share the live database, so a laptop running `npm run dev` would otherwise run
  * every loop a second time against production data (double load, double notifications).

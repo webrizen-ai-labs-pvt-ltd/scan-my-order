@@ -313,6 +313,8 @@ model Store {
   posLayout               String  @default("CLASSIC")
   // Kitchen orders become Ready on their own after this many minutes (0 = off)
   autoReadyMinutes        Int     @default(10)
+  // Ready table orders count as served on their own after this many minutes (0 = off)
+  autoServeMinutes        Int     @default(0)
   // Print stations: [{ id, name, categoryIds: string[] | null }]. Each device picks one and prints
   // kitchen tickets only for that station's categories (null = every dish, [] = no kitchen tickets)
   printStations Json? @default("[]")

@@ -61,6 +61,9 @@ function editableFrom(store) {
     // Kitchen timer: stored as minutes (0 = off); the minutes are kept while it's switched off
     autoReadyOn: Number(store.autoReadyMinutes ?? 10) > 0,
     autoReadyMinutes: Number(store.autoReadyMinutes ?? 10) > 0 ? Number(store.autoReadyMinutes ?? 10) : 10,
+    // Serve timer: same storage, off unless the store turns it on
+    autoServeOn: Number(store.autoServeMinutes ?? 0) > 0,
+    autoServeMinutes: Number(store.autoServeMinutes) > 0 ? Number(store.autoServeMinutes) : 15,
   };
 }
 
@@ -73,12 +76,12 @@ const readyExample = (minutes) => {
   return fmtTime(`${d.getHours()}:${d.getMinutes()}`);
 };
 
-/** Minutes until a cooking order turns Ready by itself: quick picks plus any other number */
-const AutoReadyMinutes = ({ value, onChange, disabled }) => {
+/** Minutes on a timer: quick picks plus any other number */
+const TimerMinutes = ({ value, onChange, disabled, label }) => {
   const custom = !AUTO_READY_CHOICES.includes(Number(value));
   return (
     <div className={`flex flex-col gap-2 max-w-xl ${disabled ? 'opacity-50' : ''}`}>
-      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Minutes in the kitchen">
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={label}>
         {AUTO_READY_CHOICES.map(m => {
           const picked = Number(value) === m;
           return (
@@ -384,7 +387,8 @@ export const StoreSettings = ({ store, onSaved }) => {
   // Every station needs a name, and "only these categories" needs at least one category
   const stationProblem = form.printStations.some(s => !String(s.name).trim() || (s._picking && !(s.categoryIds || []).length));
   const autoReadyProblem = form.autoReadyOn && !(Number.isInteger(Number(form.autoReadyMinutes)) && form.autoReadyMinutes !== '' && Number(form.autoReadyMinutes) >= 1 && Number(form.autoReadyMinutes) <= 120);
-  const valid = form.name.trim().length >= 2 && !taxProblem && !stationProblem && !autoReadyProblem;
+  const autoServeProblem = form.autoServeOn && !(Number.isInteger(Number(form.autoServeMinutes)) && form.autoServeMinutes !== '' && Number(form.autoServeMinutes) >= 1 && Number(form.autoServeMinutes) <= 120);
+  const valid = form.name.trim().length >= 2 && !taxProblem && !stationProblem && !autoReadyProblem && !autoServeProblem;
 
   const save = async () => {
     if (!valid || saving) return;
@@ -405,6 +409,7 @@ export const StoreSettings = ({ store, onSaved }) => {
       payAtCounter: form.payAtCounter,
       posLayout: form.posLayout,
       autoReadyMinutes: form.autoReadyOn ? Number(form.autoReadyMinutes) : 0,
+      autoServeMinutes: form.autoServeOn ? Number(form.autoServeMinutes) : 0,
       printStations: cleanStationsForSave(form.printStations),
       notificationSound: form.notificationSound,
       googleReviewUrl: form.googleReviewUrl.trim(),
@@ -442,7 +447,7 @@ export const StoreSettings = ({ store, onSaved }) => {
     { id: 'taxes', label: 'Taxes', hint: 'GST on bills', icon: PercentIcon },
     ...(isOwner ? [{ id: 'payments', label: 'Payments', hint: 'Store UPI ID', icon: SmartPhone01Icon }] : []),
     { id: 'pos', label: 'POS', hint: 'Billing screen', icon: ComputerIcon },
-    { id: 'kitchen', label: 'Kitchen', hint: 'Auto-ready timer', icon: ChefHatIcon },
+    { id: 'kitchen', label: 'Kitchen', hint: 'Auto-ready and auto-serve', icon: ChefHatIcon },
     { id: 'printers', label: 'Printers', hint: 'Print stations', icon: PrinterIcon },
     { id: 'sounds', label: 'Sounds', hint: 'Notification tone', icon: VolumeHighIcon },
     { id: 'reviews', label: 'Reviews', hint: 'Ratings & Google link', icon: StarIcon },
@@ -467,7 +472,8 @@ export const StoreSettings = ({ store, onSaved }) => {
     payments: form.offlineUpiId !== saved.offlineUpiId || form.offlineUpiPayeeName !== saved.offlineUpiPayeeName,
     visibility: form.status !== saved.status,
     pos: form.posLayout !== saved.posLayout,
-    kitchen: form.autoReadyOn !== saved.autoReadyOn || (form.autoReadyOn && String(form.autoReadyMinutes) !== String(saved.autoReadyMinutes)),
+    kitchen: form.autoReadyOn !== saved.autoReadyOn || (form.autoReadyOn && String(form.autoReadyMinutes) !== String(saved.autoReadyMinutes))
+      || form.autoServeOn !== saved.autoServeOn || (form.autoServeOn && String(form.autoServeMinutes) !== String(saved.autoServeMinutes)),
     printers: JSON.stringify(cleanStationsForSave(form.printStations)) !== JSON.stringify(cleanStationsForSave(saved.printStations)),
     sounds: form.notificationSound !== saved.notificationSound,
     inventory: form.inventoryMode !== saved.inventoryMode,
@@ -706,7 +712,7 @@ export const StoreSettings = ({ store, onSaved }) => {
         )}
 
         {active === 'kitchen' && (
-          <Panel title="Kitchen" description="How long food may stay on the kitchen screen before it counts as ready.">
+          <Panel title="Kitchen" description="When food counts as ready, and when it counts as served, if nobody taps the button.">
             <Row label="Auto-ready timer" hint="Useful when the kitchen is busy and forgets to tap Ready. The kitchen can still mark food ready sooner, item by item or all at once.">
               <ToggleRow
                 checked={form.autoReadyOn}
@@ -716,13 +722,43 @@ export const StoreSettings = ({ store, onSaved }) => {
               />
             </Row>
             <Row label="Minutes in the kitchen" hint="Counted from when the kitchen got the order. If the kitchen recalls a Ready order, the clock starts again from the recall.">
-              <AutoReadyMinutes value={form.autoReadyMinutes} onChange={set('autoReadyMinutes')} disabled={!form.autoReadyOn} />
+              <TimerMinutes label="Minutes in the kitchen" value={form.autoReadyMinutes} onChange={set('autoReadyMinutes')} disabled={!form.autoReadyOn} />
               {autoReadyProblem && <p className="mt-2 text-xs text-red-600">Enter a whole number of minutes from 1 to 120.</p>}
               <p className="mt-2 text-xs text-zinc-500 max-w-xl">
                 {form.autoReadyOn && !autoReadyProblem
                   ? `Example: an order sent to the kitchen at 1:00 pm turns Ready at ${readyExample(form.autoReadyMinutes)}, or later if the kitchen announced a delay.`
                   : 'Off: orders stay on the kitchen screen until someone marks them ready.'}
               </p>
+            </Row>
+            <Row label="Auto-serve timer" hint="Useful when waiters carry the food out but forget to tap Serve. They can still tap it sooner.">
+              <ToggleRow
+                checked={form.autoServeOn}
+                onChange={set('autoServeOn')}
+                title="Mark food served automatically"
+                hint="Table orders only. Takeaway, delivery and counter pickups stay Ready until someone hands them over."
+              />
+            </Row>
+            <Row label="Minutes after Ready" hint="Allow enough time for the food to really reach the table. Once an order counts as served, only a manager can cancel it, and its stock is not returned.">
+              <TimerMinutes label="Minutes after Ready" value={form.autoServeMinutes} onChange={set('autoServeMinutes')} disabled={!form.autoServeOn} />
+              {autoServeProblem && <p className="mt-2 text-xs text-red-600">Enter a whole number of minutes from 1 to 120.</p>}
+              <p className="mt-2 text-xs text-zinc-500 max-w-xl">
+                {form.autoServeOn && !autoServeProblem
+                  ? `Example: an order that turned Ready at 1:00 pm counts as served at ${readyExample(form.autoServeMinutes)}. Paid orders then leave the active screens; unpaid ones wait for their bill.`
+                  : 'Off: orders stay Ready until a waiter taps Serve.'}
+              </p>
+            </Row>
+            <Row label="How to use auto-serve" hint="It works on its own once it is on. Waiters don't need to do anything new.">
+              <ol className="text-sm text-zinc-600 dark:text-zinc-400 max-w-xl list-decimal pl-5 space-y-1.5">
+                <li>Turn on “Mark food served automatically”.</li>
+                <li>Pick how long food usually takes to reach the table after it is Ready. 15 to 20 minutes suits most restaurants.</li>
+                <li>Press Save changes. Table orders that have been Ready that long are marked served within a minute or so. This includes orders already waiting, up to 24 hours old.</li>
+              </ol>
+              <ul className="mt-3 text-xs text-zinc-500 max-w-xl list-disc pl-5 space-y-1">
+                <li>Paid order: it is closed and leaves the waiter, kitchen and Active orders screens.</li>
+                <li>Unpaid order: it shows as Served and stays open until the bill is paid.</li>
+                <li>If the kitchen takes a Ready order back, the time starts again when it is next Ready.</li>
+                <li>The order's history shows when the timer served it instead of a waiter.</li>
+              </ul>
             </Row>
           </Panel>
         )}

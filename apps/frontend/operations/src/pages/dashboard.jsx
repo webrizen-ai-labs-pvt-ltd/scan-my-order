@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { MoveBillDialog, FreeTableDialog } from '../components/tables/table-bill-actions';
+import { NewFeatureNotice } from '../components/dashboard/new-feature-notice';
 import { tableLabel } from '../lib/tables';
 import api from '../lib/api';
 import { subscribeStore } from '../lib/live-stream';
@@ -258,6 +259,8 @@ export const Dashboard = () => {
           onClose={() => setToast(null)}
         />
       )}
+
+      <NewFeatureNotice user={user} storeId={selectedStoreId} />
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
