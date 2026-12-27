@@ -9,6 +9,7 @@ const PricingPage = lazy(() => import('./pages/pricing-page'))
 const ContactPage = lazy(() => import('./pages/contact-page'))
 const PrivacyPage = lazy(() => import('./pages/privacy-page'))
 const TermsPage = lazy(() => import('./pages/terms-page'))
+const WindowsPage = lazy(() => import('./pages/windows-page'))
 const NotFoundPage = lazy(() => import('./pages/not-found-page'))
 
 function App() {
@@ -27,6 +28,7 @@ function App() {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/pricing" element={<PricingPage />} />
+            <Route path="/windows" element={<WindowsPage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />

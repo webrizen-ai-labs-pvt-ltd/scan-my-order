@@ -11,6 +11,7 @@ const analyticsRoutes = require("../modules/analytics/analytics-routes");
 const duesRoutes = require("../modules/dues/dues-routes");
 const reportsRoutes = require("../modules/reports/reports-routes");
 const venueRoutes = require("../modules/venues/venue-routes");
+const windowsAppRoutes = require("../modules/windows-app/windows-app-routes");
 const { staffNotificationRouter } = require("../modules/notifications/notification-routes");
 
 const router = express.Router();
@@ -28,6 +29,7 @@ router.use("/dues", duesRoutes);
 router.use("/reports", reportsRoutes);
 router.use("/venues", venueRoutes);
 router.use("/notifications", staffNotificationRouter);
+router.use("/windows-app", windowsAppRoutes);
 
 module.exports = router;
 

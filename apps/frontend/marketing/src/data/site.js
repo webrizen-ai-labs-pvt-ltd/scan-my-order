@@ -12,6 +12,7 @@ export const navLinks = [
   { to: '/#features', label: 'Features' },
   { to: '/#how-it-works', label: 'How it works' },
   { to: '/pricing', label: 'Pricing' },
+  { to: '/windows', label: 'Windows app' },
   { to: '/#faq', label: 'FAQ' },
   { to: '/contact', label: 'Contact' },
 ];
@@ -224,6 +225,7 @@ export const footerColumns = [
       { label: 'Features', to: '/#features' },
       { label: 'How it works', to: '/#how-it-works' },
       { label: 'Pricing', to: '/pricing' },
+      { label: 'Windows app', to: '/windows' },
       { label: 'FAQ', to: '/#faq' },
     ],
   },

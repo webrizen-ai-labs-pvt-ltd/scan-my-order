@@ -132,7 +132,7 @@ const Navbar = () => {
                 : 'invisible -translate-y-2 opacity-0 lg:visible lg:translate-y-0 lg:opacity-100'
             )}
           >
-            <ul className="flex flex-col gap-1 text-sm text-zinc-700 dark:text-zinc-300 lg:w-full lg:flex-row lg:items-center lg:justify-center lg:gap-6">
+            <ul className="flex flex-col gap-1 text-sm text-zinc-700 dark:text-zinc-300 lg:w-full lg:flex-row lg:items-center lg:justify-center lg:gap-3 xl:gap-6">
               {navLinks.map((link) => (
                 <li key={link.label}>
                   <Link
@@ -140,7 +140,7 @@ const Navbar = () => {
                     onClick={closeNavbar}
                     aria-current={isActive(link.to) ? 'page' : undefined}
                     className={cn(
-                      'relative block py-2.5 duration-300 ease-linear hover:text-yellow-700 dark:hover:text-yellow-400',
+                      'relative block whitespace-nowrap py-2.5 duration-300 ease-linear hover:text-yellow-700 dark:hover:text-yellow-400',
                       'after:absolute after:bottom-0 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-yellow-600 after:duration-300 after:ease-linear hover:after:scale-100',
                       isActive(link.to) && 'text-zinc-950 after:scale-100 dark:text-white'
                     )}
