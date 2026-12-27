@@ -104,7 +104,7 @@ export const DevicePrintSettings = ({ user }) => {
             checked={Boolean(settings.posAutoKot)}
             onChange={(v) => change({ posAutoKot: v })}
             title="Kitchen tickets when an order is confirmed"
-            hint="This station’s dishes, as soon as an order reaches the kitchen (QR, waiter and other counters)."
+            hint="This station’s dishes, as soon as an order reaches the kitchen (QR, waiter and other counters). A slip also prints when a table is shifted."
           />
           <Toggle
             checked={Boolean(settings.posAutoBill)}

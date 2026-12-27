@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { getPrismaClient } = require("../../lib/prisma");
 const { createHttpError } = require("../../middleware/error-handler");
 const { verifyStoreAccess } = require("../menu/menu-service");
@@ -489,6 +490,37 @@ async function freeTable(actor, storeId, tableId, input = {}) {
 }
 
 /**
+ * What the kitchen still has to send out after a table shift, for the printed "Table shifted" slip:
+ * dishes on orders the kitchen has, not yet carried to the guest. Null when nothing is left.
+ * @param {object[]} orders the moved orders, as getOrderById returns them
+ */
+function tableShiftSlip(from, to, orders) {
+  const pending = orders
+    .filter(o => ['PROCESSING', 'READY'].includes(o.status))
+    .map(o => ({
+      id: o.id,
+      orderNo: o.orderNo,
+      createdAt: o.createdAt,
+      items: o.items
+        .filter(i => i.status !== 'REJECTED' && !i.servedAt && !i.menuItem?.isPackaged)
+        .map(i => ({
+          quantity: i.quantity,
+          customName: i.customName,
+          customIngredients: i.customIngredients,
+          kitchenNotes: i.kitchenNotes,
+          menuItem: i.menuItem && { name: i.menuItem.name, dietary: i.menuItem.dietary, categoryId: i.menuItem.categoryId },
+          modifiers: (i.modifiers || []).map(m => ({ modifierOption: { name: m.modifierOption?.name } }))
+        }))
+    }))
+    .filter(o => o.items.length > 0)
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  if (pending.length === 0) return null;
+  const place = (t) => ({ tableNumber: t.tableNumber, area: t.area });
+  // The id lets a device with two screens open print the slip only once
+  return { id: crypto.randomUUID(), from: place(from), to: place(to), movedAt: new Date().toISOString(), orders: pending };
+}
+
+/**
  * Moves a table's open bill to another table without cancelling or re-ordering anything.
  * - target table free: the whole bill (orders, payments, PIN) moves there
  * - target table already has a bill: the two bills are joined into the target's bill
@@ -574,7 +606,15 @@ async function moveTableBill(actor, storeId, fromTableId, input = {}) {
   try {
     const { getOrderById } = require("../orders/order-service");
     const open = await prisma.order.findMany({ where: { id: { in: result.orderIds }, status: { in: OPEN_STATUSES } }, select: { id: true } });
-    for (const o of open) broadcastToStore(storeId, 'ORDER_UPDATED', await getOrderById(storeId, o.id));
+    const moved = [];
+    for (const o of open) {
+      const order = await getOrderById(storeId, o.id);
+      moved.push(order);
+      broadcastToStore(storeId, 'ORDER_UPDATED', order);
+    }
+    // Screens that print kitchen tickets print a "Table shifted" slip, so the old paper isn't followed
+    const slip = tableShiftSlip(from, to, moved);
+    if (slip) broadcastToStore(storeId, 'TABLE_MOVED', slip);
   } catch (err) {
     console.error('[Tables] move broadcast failed:', err.message);
   }
@@ -591,6 +631,7 @@ module.exports = {
   releaseTables,
   freeTable,
   moveTableBill,
+  tableShiftSlip,
   closeTableCalls,
   ENGAGING_ORDERS,
   getTables,

@@ -24,24 +24,12 @@ function timeLabel(date) {
   return new Date(date).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
-/**
- * Full HTML document for one ticket.
- * @param {object} order KDS order (items, table, type, origin, staff, createdAt)
- * @param {{ storeName?: string, paper?: 58|80, reprint?: boolean, test?: boolean, stationName?: string }} opts
- */
-export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint = false, test = false, stationName = '' } = {}) {
-  const p = PAPER[paper] || PAPER[80];
-  const where = order.table
-    // "TABLE TERRACE 4" for a table in an area, "TABLE 4" otherwise
-    ? `TABLE ${order.table.area ? `${order.table.area} ` : ''}${order.table.tableNumber}`.toUpperCase()
-    : order.pickupNumber != null ? `PICKUP #${order.pickupNumber}` : (TYPE_LABEL[order.type] || 'Order').toUpperCase();
-  // Packaged items (water, cans, dips) need no cooking, so they stay off the kitchen ticket
-  const items = (order.items || []).filter(i => i.status !== 'REJECTED' && !i.menuItem?.isPackaged);
-  const count = items.reduce((s, i) => s + i.quantity, 0);
-  // "#27": the daily number staff call out (old orders: their short code)
-  const ref = orderRef(order);
+/** "TABLE TERRACE 4" for a table in an area, "TABLE 4" otherwise */
+const tableName = (t) => `TABLE ${t.area ? `${t.area} ` : ''}${t.tableNumber}`.toUpperCase();
 
-  const rows = items.map(i => {
+/** The dish lines of a ticket */
+function itemRows(items) {
+  return items.map(i => {
     const name = i.customName || i.menuItem?.name || 'Item';
     // Black-and-white paper: say it in words
     const mark = i.menuItem?.dietary === 'NON_VEG' ? '(NV)' : i.menuItem?.dietary === 'EGG' ? '(EGG)' : '';
@@ -55,9 +43,12 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
         ${i.kitchenNotes ? `<div class="note">NOTE: ${esc(i.kitchenNotes)}</div>` : ''}
       </div>`;
   }).join('');
+}
 
+/** A whole printable page around a ticket's contents */
+function ticketPage(title, p, body) {
   return `<!doctype html>
-<html><head><meta charset="utf-8"><title>KOT ${esc(ref)}</title>
+<html><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
   @page { size: ${p.page} auto; margin: 0; }
   * { box-sizing: border-box; }
@@ -79,9 +70,33 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
   .sub { padding-left: 10mm; }
   .note { margin: 1mm 0 0 10mm; font-weight: 800; }
   .foot { display: flex; justify-content: space-between; font-weight: 700; }
+  .move { border: 2px solid #000; text-align: center; padding: 1mm 0; margin-top: 2mm; }
+  .old { font-size: ${p.item}; font-weight: 800; }
 </style></head>
 <body>
-  ${test ? '<div class="banner">TEST PRINT</div>' : reprint ? '<div class="banner">REPRINT</div>' : ''}
+${body}
+</body></html>`;
+}
+
+/**
+ * Full HTML document for one ticket.
+ * @param {object} order KDS order (items, table, type, origin, staff, createdAt)
+ * @param {{ storeName?: string, paper?: 58|80, reprint?: boolean, test?: boolean, stationName?: string }} opts
+ */
+export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint = false, test = false, stationName = '' } = {}) {
+  const p = PAPER[paper] || PAPER[80];
+  const where = order.table
+    ? tableName(order.table)
+    : order.pickupNumber != null ? `PICKUP #${order.pickupNumber}` : (TYPE_LABEL[order.type] || 'Order').toUpperCase();
+  // Packaged items (water, cans, dips) need no cooking, so they stay off the kitchen ticket
+  const items = (order.items || []).filter(i => i.status !== 'REJECTED' && !i.menuItem?.isPackaged);
+  const count = items.reduce((s, i) => s + i.quantity, 0);
+  // "#27": the daily number staff call out (old orders: their short code)
+  const ref = orderRef(order);
+
+  const rows = itemRows(items);
+
+  return ticketPage(`KOT ${ref}`, p, `  ${test ? '<div class="banner">TEST PRINT</div>' : reprint ? '<div class="banner">REPRINT</div>' : ''}
   ${order.complimentaryOfId ? `<div class="banner">COMPLIMENTARY${order.complimentaryReason ? `<br>${esc(order.complimentaryReason)}` : ''}</div>` : ''}
   <div class="center">
     <div class="kicker">${stationName ? esc(stationName.toUpperCase()) : 'KITCHEN ORDER'}</div>
@@ -95,8 +110,30 @@ export function kitchenTicketHtml(order, { storeName = '', paper = 80, reprint =
   <div class="rule"></div>
   ${rows || '<div class="center">No items</div>'}
   <div class="rule solid"></div>
-  <div class="foot"><span>${count} item${count === 1 ? '' : 's'}</span><span>${order.paidAt ? 'PAID' : ''}</span></div>
-</body></html>`;
+  <div class="foot"><span>${count} item${count === 1 ? '' : 's'}</span><span>${order.paidAt ? 'PAID' : ''}</span></div>`);
+}
+
+/**
+ * The "Table shifted" slip: tells the kitchen where food it already has a ticket for must go now.
+ * @param {{ from: object, to: object, movedAt: string, orders: object[] }} move from the TABLE_MOVED event
+ */
+export function tableShiftHtml(move, { storeName = '', paper = 80, stationName = '' } = {}) {
+  const p = PAPER[paper] || PAPER[80];
+  const refs = move.orders.map(orderRef).join(', ');
+  return ticketPage('Table shifted', p, `
+  <div class="banner">TABLE SHIFTED</div>
+  <div class="center">
+    ${stationName ? `<div class="kicker">${esc(stationName.toUpperCase())}</div>` : ''}
+    <div class="old">WAS ${esc(tableName(move.from))}</div>
+    <div class="kicker">NOW AT</div>
+    <div class="where">${esc(tableName(move.to))}</div>
+    <div class="line center" style="display:block">ORDER ${esc(refs)}</div>
+    ${storeName ? `<div>${esc(storeName)}</div>` : ''}
+    <div>${esc(timeLabel(move.movedAt))}</div>
+  </div>
+  <div class="rule solid"></div>
+  ${itemRows(move.orders.flatMap(o => o.items))}
+  <div class="move"><b>DO NOT COOK AGAIN</b><br>Only the table changed.</div>`);
 }
 
 /* ---------- printing ---------- */
@@ -142,6 +179,26 @@ export function printStationTicket(order, { stations, settings, storeName, repri
     const ticket = ticketForStation(order, station);
     return ticket
       ? kitchenTicketHtml(ticket, { storeName, paper: p?.paper || settings?.paper || 80, reprint, stationName: station?.name })
+      : null;
+  });
+  return sent > 0;
+}
+
+/**
+ * Prints the "Table shifted" slip where the old tickets came out: on devices that print kitchen
+ * tickets by themselves (`auto`), and otherwise for the orders this device printed (Save & Print).
+ * Each printer gets only its own station's dishes; one slip per shift on a device.
+ */
+export function printTableShift(storeId, move, { auto, stations, settings, storeName }) {
+  if (!move?.id || !move.orders?.length || wasPrinted(storeId, move.id)) return false;
+  const reprint = auto ? move.orders : move.orders.filter(o => wasPrinted(storeId, o.id));
+  if (!reprint.length) return false;
+  markPrinted(storeId, move.id);
+  const sent = printForRole('kot', (p) => {
+    const station = findStation(stations, p ? p.stationId : settings?.stationId);
+    const orders = reprint.map(o => ticketForStation(o, station)).filter(Boolean);
+    return orders.length
+      ? tableShiftHtml({ ...move, orders }, { storeName, paper: p?.paper || settings?.paper || 80, stationName: station?.name })
       : null;
   });
   return sent > 0;

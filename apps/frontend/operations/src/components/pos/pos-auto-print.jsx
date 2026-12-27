@@ -5,7 +5,7 @@ import api from '../../lib/api';
 import { Receipt } from '../receipt';
 import { printReceipt } from '../../lib/print-receipt';
 import { sessionBillToReceipt } from '../../lib/session-receipt';
-import { printStationTicket, wasPrinted, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
+import { printStationTicket, printTableShift, wasPrinted, markPrinted, readPrintSettings } from '../../lib/kitchen-ticket';
 import { loadPrintStations } from '../../lib/use-print-stations';
 
 // Bills this device already printed by itself (so a reconnect or a second payment event doesn't reprint)
@@ -44,6 +44,7 @@ function printBillDoc(doc, store) {
  * Counter auto-print, switched on per device under Settings → Printing:
  *  - posAutoKot: this station's kitchen ticket when any order reaches the kitchen;
  *  - posAutoBill: the guest's bill when a QR order is fully paid (not payments this cashier took).
+ * A shifted table prints a "Table shifted" slip wherever its kitchen tickets were printed.
  */
 export function usePosAutoPrint({ storeId, store, subscribe, userId }) {
   const storeRef = useRef(store);
@@ -63,6 +64,14 @@ export function usePosAutoPrint({ storeId, store, subscribe, userId }) {
       if (!order || wasPrinted(storeId, orderId)) return;
       markPrinted(storeId, orderId);
       printStationTicket(order, { stations, settings: readPrintSettings(storeId), storeName: storeRef.current?.name });
+    };
+
+    const printShift = async (move) => {
+      const stations = await loadPrintStations(storeId);
+      // A kitchen screen open on this same device goes first, so the slip isn't printed twice
+      await new Promise(r => setTimeout(r, 2500));
+      const settings = readPrintSettings(storeId);
+      printTableShift(storeId, move, { auto: settings.posAutoKot, stations, settings, storeName: storeRef.current?.name });
     };
 
     const printBill = async (summary) => {
@@ -92,6 +101,7 @@ export function usePosAutoPrint({ storeId, store, subscribe, userId }) {
 
     return subscribe((msg) => {
       if (msg.type === 'ORDER_PROCESSING' && msg.data?.id) printKot(msg.data.id).catch(() => {});
+      if (msg.type === 'TABLE_MOVED') printShift(msg.data).catch(() => {});
       if (msg.type === 'PAYMENT_UPDATED') printBill(msg.data).catch(() => {});
     });
   }, [storeId, subscribe, userId]);

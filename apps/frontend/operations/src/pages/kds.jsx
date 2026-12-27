@@ -10,8 +10,8 @@ import { KdsPrintPanel } from '../components/kds/kds-print-panel';
 import { subscribeStore } from '../lib/live-stream';
 import { orderPlaceLabel, orderGuestLabel } from '../lib/order-place';
 import { orderRef } from '../lib/order-ref';
-import { printStationTicket, printsHere, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
-import { usePrintStations } from '../lib/use-print-stations';
+import { printStationTicket, printTableShift, printsHere, findStation, wasPrinted, markPrinted, readPrintSettings, savePrintSettings } from '../lib/kitchen-ticket';
+import { usePrintStations, loadPrintStations } from '../lib/use-print-stations';
 import { friendlyStatusError } from '../lib/order-flow';
 
 /** 12m · 4h 46m · 2d 3h — compact wait time for kitchen tickets */
@@ -148,6 +148,9 @@ export const KDS = () => {
 
   const storeName = user?.store?.name || stores.find(s => s.id === selectedStoreId)?.name || '';
 
+  const storeNameRef = useRef(storeName);
+  storeNameRef.current = storeName;
+
   /** Prints one ticket and remembers it on this device */
   // Print stations: this screen prints only its own station's dishes (all of them when none is picked)
   const printStations = usePrintStations(selectedStoreId);
@@ -195,6 +198,12 @@ export const KDS = () => {
           pendingPrints.current.set(data.data.id, Date.now());
         }
         fetchOrders(selectedStoreId, true);
+      } else if (data.type === 'TABLE_MOVED') {
+        // The board itself updates through ORDER_UPDATED; the paper needs a slip
+        if (viewOnly) return;
+        const stations = await loadPrintStations(selectedStoreId);
+        const settings = printSettingsRef.current;
+        printTableShift(selectedStoreId, data.data, { auto: settings.autoPrint, stations, settings, storeName: storeNameRef.current });
       } else if (data.type === 'STREAM_RECONNECTED') {
         // Back after a drop: reload the board and treat orders that arrived meanwhile as new
         const before = new Set(ordersRef.current.map(o => o.id));
@@ -212,7 +221,7 @@ export const KDS = () => {
     // Last line of defence: refresh the board quietly every 90 s
     const safety = setInterval(() => fetchOrders(selectedStoreId, true), 90000);
     return () => { unsubscribe(); clearInterval(safety); };
-  }, [selectedStoreId, token, fetchOrders]);
+  }, [selectedStoreId, token, fetchOrders, viewOnly]);
 
   const markAsReady = async (orderId) => {
     // 1. Trigger micro-interaction (slide away / green flash)

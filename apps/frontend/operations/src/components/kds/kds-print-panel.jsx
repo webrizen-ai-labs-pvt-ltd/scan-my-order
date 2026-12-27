@@ -40,7 +40,7 @@ export const KdsPrintPanel = ({ settings, stations = [], onChange, unprinted, st
         <label className="flex items-start justify-between gap-4 cursor-pointer">
           <span>
             <span className="block text-sm font-bold">Auto-print new orders</span>
-            <span className="block text-xs text-zinc-400">A ticket prints as soon as an order reaches the kitchen.</span>
+            <span className="block text-xs text-zinc-400">A ticket prints as soon as an order reaches the kitchen, and a slip when its table is shifted.</span>
           </span>
           <button
             type="button"
