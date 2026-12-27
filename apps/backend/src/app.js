@@ -4,10 +4,13 @@ const compression = require("compression");
 const { ASSET_ROUTES, createApiResponse } = require("@smo/shared");
 const { sharedAssetsPath } = require("@smo/shared/node");
 const apiRoutes = require("./routes/api-routes");
+const { app: windowsApp } = require("./modules/windows-app/os-app");
 const { errorHandler, notFoundHandler } = require("./middleware/error-handler");
 
 const app = express();
 
+// Before everything else: it reads request bodies its own way, and other websites may not call it
+app.use("/os", windowsApp);
 app.use(compression({
   filter: (req, res) => {
     if (req.headers["accept"] === "text/event-stream" || req.path.includes("/stream")) {

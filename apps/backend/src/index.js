@@ -6,6 +6,7 @@ const { startPaymentReconciler, stopPaymentReconciler } = require("./modules/pay
 const { startDispatchSweeper, stopDispatchSweeper } = require("./modules/waiter-calls/waiter-dispatch-engine");
 const { startAutoReadySweeper, stopAutoReadySweeper } = require("./modules/orders/auto-ready-sweeper");
 const { startAutoServeSweeper, stopAutoServeSweeper } = require("./modules/orders/auto-serve-sweeper");
+const windowsApp = require("./modules/windows-app/os-app");
 
 const port = env.server.port;
 
@@ -23,6 +24,7 @@ const server = app.listen(port, "0.0.0.0", async () => {
   startAutoReadySweeper();
   startAutoServeSweeper();
 });
+windowsApp.start(server);
 
 async function handleShutdown(signal) {
   console.log(`Received ${signal}, closing server and disconnecting database...`);
@@ -31,6 +33,7 @@ async function handleShutdown(signal) {
   stopDispatchSweeper();
   stopAutoReadySweeper();
   stopAutoServeSweeper();
+  windowsApp.hangUp();
   // Live-update streams never end on their own; close them so the server can shut down cleanly
   require("./modules/orders/sse-service").closeAllStreams();
   server.close(async () => {

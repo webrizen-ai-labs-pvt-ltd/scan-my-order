@@ -18,7 +18,7 @@ async function call(method, path, body) {
   try {
     reply = await fetch(`${API}${path}`, {
       method,
-      signal: AbortSignal.timeout(90000), // the download server may need a minute to wake up
+      signal: AbortSignal.timeout(30000),
       headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }) },
       body: body && JSON.stringify(body),
     });

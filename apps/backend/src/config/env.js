@@ -99,6 +99,12 @@ const env = {
     enabled: String(process.env.RUN_SCHEDULED_JOBS ?? 'true').toLowerCase() !== 'false'
       && require("../lib/background-jobs").backgroundJobsEnabled()
   },
+  // The Windows edition: licences, updates and its guests' link. Off without the keys.
+  windowsApp: {
+    licenceKeys: process.env.OS_LICENCE_KEYS,
+    adminPassword: process.env.OS_ADMIN_PASSWORD,
+    releasesToken: process.env.OS_RELEASES_TOKEN
+  },
   apps: {
     apiUrl: process.env.API_URL || "http://localhost:8000",
     adminUrl: process.env.ADMIN_APP_URL,
