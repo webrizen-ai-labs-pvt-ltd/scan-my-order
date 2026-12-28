@@ -1,220 +1,152 @@
-// Single source of truth for marketing copy, links and pricing.
-// Edit here — sections/pages only render what's declared below.
+// Single source of truth for marketing copy and links.
+// Plans and prices are NOT here: they come from the admin panel through the API (see data/plans.js).
+
+// Vite fills these in; the build config, which also reads this file, has no import.meta.env
+const env = import.meta.env || {};
 
 export const links = {
-  admin: "https://operations.scanmyorder.com",
-  contactEmail: import.meta.env.VITE_CONTACT_EMAIL || 'hello@scanmyorder.in',
-  ecosystem: import.meta.env.VITE_ECOSYSTEM_URL || 'https://webrizen.com',
+  admin: 'https://operations.scanmyorder.com',
+  contactEmail: env.VITE_CONTACT_EMAIL || 'hello@webrizen.com',
+  // WhatsApp number with country code, digits only
+  whatsapp: (env.VITE_WHATSAPP || '918002800219').replace(/\D/g, ''),
+  ecosystem: env.VITE_ECOSYSTEM_URL || 'https://webrizen.com',
 };
 
+// `hint` is the small line under each link in the phone menu
 export const navLinks = [
-  { to: '/#product', label: 'Product' },
-  { to: '/#features', label: 'Features' },
-  { to: '/#how-it-works', label: 'How it works' },
-  { to: '/pricing', label: 'Pricing' },
-  { to: '/windows', label: 'Windows app' },
-  { to: '/#faq', label: 'FAQ' },
-  { to: '/contact', label: 'Contact' },
+  { to: '/#product', label: 'Product', hint: 'See it on every screen' },
+  { to: '/#features', label: 'Features', hint: 'Orders, bills, stock and reports' },
+  { to: '/pricing', label: 'Pricing', hint: 'A fixed price, no cut of orders' },
+  {
+    to: '/#apps',
+    label: 'Apps',
+    pages: [
+      { to: '/windows', label: 'Windows app', hint: 'Keeps billing without internet' },
+      { to: '/android', label: 'Android app', hint: 'For waiters, the kitchen and you' },
+    ],
+  },
+  { to: '/#faq', label: 'FAQ', hint: 'Printers, trial, outlets and more' },
 ];
 
-// Tools a single subscription replaces — shown as a strip under the hero.
-export const replaces = [
-  'QR menu app',
-  'POS terminal',
-  'Kitchen display',
-  'Table reservations',
-  'Payment aggregator',
-  'Inventory sheet',
+// Everything the product does today. Keep in step with packages/shared/src/plans.mjs.
+export const featureGroups = [
+  {
+    title: 'Taking orders',
+    items: [
+      ['QR menu', 'Guests scan, choose and order in their browser. No app.'],
+      ['Counter billing', 'Short codes, keyboard keys and held bills for a busy counter.'],
+      ['Waiter panel', 'Waiters take orders and answer table calls on their phones.'],
+      ['Kitchen screen', 'New orders appear at once, with a timer on each.'],
+      ['Table reservations', 'Book ahead and hold the table.'],
+    ],
+  },
+  {
+    title: 'Bills and payments',
+    items: [
+      ['GST bills', 'Tax is worked out and numbered for you.'],
+      ['Receipt and kitchen printing', 'Bluetooth or USB, on several printers at once.'],
+      ['Online payments', 'UPI and cards through your own Razorpay account.'],
+      ['Corporate invoices', 'GST invoices in a company’s name.'],
+      ['Dues', 'Let regulars pay later, and see who owes what.'],
+    ],
+  },
+  {
+    title: 'Keeping control',
+    items: [
+      ['Sales reports', 'By hour, dish, payment and store. Download to Excel.'],
+      ['Leakages and audit log', 'Every cancellation, edit and refund, with the person’s name.'],
+      ['Inventory and recipes', 'Stock goes down as dishes are cooked.'],
+      ['Suppliers, wastage and food cost', 'Use-by dates, stock counts and cost per dish.'],
+      ['Table analytics', 'Which tables earn, and how long guests stay.'],
+    ],
+  },
+  {
+    title: 'Bringing guests back',
+    items: [
+      ['Ratings and reviews', 'Guests rate each dish. Everyone who rates gets your Google review link.'],
+      ['Customer directory', 'Who came, how often and what they spent.'],
+      ['Campaigns', 'Send offers to guests’ phones.'],
+      ['Promo codes and store credit', 'Discounts and a loyalty wallet.'],
+      ['Dish videos', 'A short clip on the menu.'],
+    ],
+  },
 ];
 
-export const problems = [
+// What is said at the first stops of the walk through the restaurant (table, kitchen, serving)
+export const walkStops = [
   {
-    title: 'Four subscriptions, four invoices',
-    body: 'A QR menu here, a POS there, a KDS from someone else — and none of them talk to each other.',
+    title: 'Guests order from the table.',
+    body: 'They scan the QR code and your menu opens in their browser. No app to install.',
+    points: ['Your prices, ratings and dish videos', 'Sold-out dishes disappear by themselves', 'Guests can call a waiter from the same page'],
   },
   {
-    title: 'Commission on every order',
-    body: 'Aggregators sit between you and your customer and take a cut of every payment that flows through.',
+    title: 'The kitchen sees it at once.',
+    body: 'Every order appears on the kitchen screen with its table and waiting time. Nobody types it twice.',
+    points: ['Cooks tick off dishes as they finish', 'Kitchen tickets print too, on several printers', 'Stock goes down as dishes are cooked'],
   },
   {
-    title: 'Blind spots between floor and kitchen',
-    body: 'Orders get re-keyed, tickets get lost, and nobody knows what is actually in stock right now.',
-  },
-];
-
-export const features = [
-  {
-    icon: 'qr',
-    title: 'QR dine-in menus',
-    body: 'Every table gets an unguessable QR. Guests scan, browse a live menu, add modifiers and pay — no app install.',
-    colSpan: 2,
-  },
-  {
-    icon: 'pos',
-    title: 'Counter POS',
-    body: 'Staff take walk-in and phone orders on the same engine, so every order lands in one queue.',
-  },
-  {
-    icon: 'kds',
-    title: 'Kitchen display',
-    body: 'Tickets push to the kitchen the moment they are confirmed. No polling, no refresh button.',
-  },
-  {
-    icon: 'floor',
-    title: 'Live floor plan',
-    body: 'See which tables are seated, ordering, waiting on food or ready to settle — from any device.',
-    colSpan: 2,
-  },
-  {
-    icon: 'inventory',
-    title: 'Inventory & recipes',
-    body: 'Link raw materials to dishes. Stock deducts when the kitchen starts cooking and items auto-hide when you run out.',
-    colSpan: 2,
-  },
-  {
-    icon: 'waiter',
-    title: 'Waiter calls',
-    body: 'A tap on the guest’s phone pings the floor. Rate-limited so nobody can spam your staff.',
-  },
-  {
-    icon: 'review',
-    title: 'Review gatekeeper',
-    body: '4–5 star feedback is routed straight to your Google listing. Anything less stays private.',
-  },
-  {
-    icon: 'promo',
-    title: 'Promo codes',
-    body: 'Flat or percentage discounts with minimum order values and expiry — validated at checkout.',
-  },
-  {
-    icon: 'multi',
-    title: 'Multi-store brands',
-    body: 'One brand, many outlets. Store managers see only their location; you see everything.',
+    side: 'right',
+    title: 'Waiters know what is ready.',
+    body: 'Food comes out to the right table while it is hot. Waiters take orders and answer calls on their phones.',
+    points: ['See which tables need the bill or a hand', 'Move, join and reserve tables', 'In the Android app or any browser'],
   },
 ];
 
 export const steps = [
   {
-    step: '01',
-    title: 'Create your brand',
-    body: 'Set up your name, logo and colours once. Every store you add inherits them.',
+    title: 'We set up your account',
+    body: 'Send us your details. We create your brand and first store, and you get a sign-in.',
   },
   {
-    step: '02',
-    title: 'Add stores and menus',
-    body: 'Build your menu with categories, modifiers and recipes. Invite a manager per location.',
+    title: 'Your menu goes in',
+    body: 'Upload it from Excel, or build it on screen. Add your tables, taxes and staff.',
   },
   {
-    step: '03',
-    title: 'Print QRs and go live',
-    body: 'Export table QR codes as PDF or PNG, stick them on the tables and start taking orders.',
+    title: 'Print the QR codes and open',
+    body: 'Put a code on each table, connect your printer and take the first order.',
   },
 ];
 
-export const byoak = {
-  eyebrow: 'Bring your own API key',
-  title: 'Keep 100% of every order.',
-  body: 'Plug in your own Razorpay credentials. Payments settle directly into your account — we never touch the money, so there is no per-transaction fee to skim.',
-  points: [
-    'Credentials encrypted at rest with AES-256-GCM',
-    'Payouts on your gateway’s schedule, not ours',
-    'Switch or rotate keys without downtime',
-    'Flat subscription — priced per store, not per order',
-  ],
-};
-
-// Indicative pricing. Real plans are created by the platform admin;
-// update these numbers to match whatever is live in the billing panel.
-export const pricing = {
-  currency: '₹',
-  betaNote: 'Now in beta — early adopters get the platform free until public launch.',
-  intervals: [
-    { key: 'MONTHLY', label: 'Monthly' },
-    { key: 'YEARLY', label: 'Yearly', hint: '2 months free' },
-  ],
-  plans: [
-    {
-      key: 'starter',
-      name: 'Starter',
-      tagline: 'For a single outlet getting off spreadsheets.',
-      maxStores: 1,
-      price: { MONTHLY: 1499, YEARLY: 14990 },
-      cta: 'Apply for onboarding',
-      features: [
-        '1 store',
-        'QR menus, POS and KDS',
-        'Live floor plan',
-        'Inventory and recipes',
-        'Waiter calls and feedback',
-        'Email support',
-      ],
-    },
-    {
-      key: 'growth',
-      name: 'Growth',
-      tagline: 'For brands running a handful of locations.',
-      maxStores: 5,
-      price: { MONTHLY: 1199, YEARLY: 11990 },
-      perStore: true,
-      highlighted: true,
-      badge: 'Most popular',
-      cta: 'Apply for onboarding',
-      features: [
-        'Up to 5 stores',
-        'Everything in Starter',
-        'Store-manager roles',
-        'Promo codes',
-        'Table reservations',
-        'Priority support',
-      ],
-    },
-    {
-      key: 'franchise',
-      name: 'Franchise',
-      tagline: 'For chains that need a partner, not a vendor.',
-      maxStores: null,
-      price: null,
-      cta: 'Talk to us',
-      features: [
-        'Unlimited stores',
-        'Everything in Growth',
-        'Dedicated onboarding',
-        'Custom domain for menus',
-        'SLA-backed support',
-        'Invoicing and GST billing',
-      ],
-    },
-  ],
-};
+export const paymentWays = [
+  { title: 'Razorpay, with your own keys', body: 'Guests pay by UPI or card. Razorpay settles to your bank and charges its own fee.' },
+  { title: 'Your own UPI ID', body: 'Guests pay to your UPI. Staff confirm it on screen.' },
+  { title: 'Cash and dues', body: 'Recorded on the bill, so the day’s total still adds up.' },
+];
 
 export const faqs = [
   {
-    q: 'Do my customers need to install an app?',
-    a: 'No. Guests scan the QR on their table and the menu opens in their browser. Ordering and payment happen right there.',
+    q: 'Do my guests need to install an app?',
+    a: 'No. They scan the QR on the table and the menu opens in their browser.',
   },
   {
-    q: 'What does “bring your own API key” actually mean?',
-    a: 'You connect your own Razorpay account. Card and UPI payments go straight to you, so there is no commission on orders — you only pay the flat platform subscription.',
+    q: 'Do you take a cut of my orders?',
+    a: 'No. You pay a fixed subscription. If you take online payments, Razorpay charges its usual fee on your own account.',
   },
   {
-    q: 'How is pricing calculated?',
-    a: 'By the number of physical stores (locations) you run, not by headcount. Add as many staff, tables and menu items as you like.',
+    q: 'What happens in the free trial?',
+    a: 'You get 14 days with every feature on. When it ends, pick a plan to keep taking orders.',
   },
   {
-    q: 'Can a manager see other locations?',
-    a: 'No. A store manager is scoped to their own outlet. Only the brand owner sees every store.',
+    q: 'What happens if my subscription ends?',
+    a: 'You have 3 more days to renew. After that new orders stop, but you can still settle open bills, sign in and see your data.',
   },
   {
-    q: 'What happens if I stop paying?',
-    a: 'Your data stays safe, but public QR menus and ordering pause until the subscription is active again.',
+    q: 'Which printers and devices work?',
+    a: 'Any modern phone, tablet or computer with a browser. Thermal printers connect over Bluetooth or USB, straight from Chrome or Edge.',
   },
   {
-    q: 'Does it work with my existing printer or hardware?',
-    a: 'The POS and kitchen display run in any modern browser — on a tablet, laptop or wall-mounted screen. No proprietary hardware required.',
+    q: 'Is there an app for my staff?',
+    a: 'Yes, for Android phones. Waiters, cashiers and the kitchen each sign in and see their own work. On an iPhone they use the browser.',
+    link: { to: '/android', label: 'See the Android app' },
   },
   {
-    q: 'How do I get started?',
-    a: 'Apply for onboarding. During beta we set up your brand with you, walk through the menu builder and hand you print-ready QR codes.',
+    q: 'Does it work when the internet goes down?',
+    a: 'The browser version needs the internet. The Windows app keeps billing and the kitchen running on your own PC without it. It keeps its own orders, so use one or the other in each outlet.',
+    link: { to: '/windows', label: 'See the Windows app' },
+  },
+  {
+    q: 'I have more than one outlet. Can I see them together?',
+    a: 'Yes. You see every store. Each manager sees only their own.',
   },
 ];
 
@@ -223,17 +155,22 @@ export const footerColumns = [
     heading: 'Product',
     items: [
       { label: 'Features', to: '/#features' },
-      { label: 'How it works', to: '/#how-it-works' },
       { label: 'Pricing', to: '/pricing' },
-      { label: 'Windows app', to: '/windows' },
       { label: 'FAQ', to: '/#faq' },
+    ],
+  },
+  {
+    heading: 'Apps',
+    items: [
+      { label: 'Windows app', to: '/windows' },
+      { label: 'Android app', to: '/android' },
     ],
   },
   {
     heading: 'Company',
     items: [
       { label: 'Contact', to: '/contact' },
-      { label: 'Webrizen ecosystem', href: links.ecosystem },
+      { label: 'Webrizen', href: links.ecosystem },
       { label: 'Sign in', href: links.admin },
     ],
   },

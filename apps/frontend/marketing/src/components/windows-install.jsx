@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ComputerIcon, Copy01Icon, Download04Icon, Loading03Icon, Tick02Icon } from 'hugeicons-react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@smo/ui';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@smo/ui';
+import { Action, Button } from './action';
 import { cn } from '@smo/ui/lib/utils';
 import { links } from '../data/site';
 import { getCode, getDownload, getMine, isSignedIn, signIn, signOut } from '../lib/windows-app';
 
 const day = (value) => new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
-const main = 'h-12 min-w-[180px] bg-yellow-400 px-7 text-base font-semibold text-zinc-950 hover:bg-yellow-300';
+const main = 'h-12 min-w-[180px] px-7 text-base';
 const Spin = () => <Loading03Icon className="animate-spin motion-reduce:animate-none" aria-hidden="true" />;
 const Problem = ({ children }) => <p role="alert" className="max-w-md rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-200">{children}</p>;
 
@@ -65,7 +66,7 @@ function Code({ licence, onNew }) {
     <div>
       <p className="select-all break-words text-2xl font-semibold tracking-wide sm:text-[28px]">{code}</p>
       <p className="mt-2 text-sm text-muted-foreground">Type it in the app when it opens. It works on one PC, and we don’t show it again.</p>
-      <Button variant="outline" className="mt-4 h-11" onClick={copy}>{copied ? <><Tick02Icon aria-hidden="true" />Copied</> : <><Copy01Icon aria-hidden="true" />Copy code</>}</Button>
+      <Button look="quiet" className="mt-4 h-11" onClick={copy}>{copied ? <><Tick02Icon aria-hidden="true" />Copied</> : <><Copy01Icon aria-hidden="true" />Copy code</>}</Button>
       <span role="status" className="sr-only">{copied ? 'Copied' : ''}</span>
       {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
     </div>
@@ -77,7 +78,7 @@ function Code({ licence, onNew }) {
       {asking ? (
         <div className="mt-4 rounded-2xl bg-muted p-4">
           <p className="text-sm">The old PC stops taking new orders at 4 in the morning. You can do this twice a year.</p>
-          <div className="mt-4 flex flex-wrap gap-2"><Button variant="destructive" className="h-11" disabled={busy} onClick={() => make(true)}>{busy ? <><Spin />Making a new code</> : 'Stop the old PC'}</Button><Button variant="outline" className="h-11" disabled={busy} onClick={() => setAsking(false)}>Keep it</Button></div>
+          <div className="mt-4 flex flex-wrap gap-2"><Button look="danger" className="h-11" disabled={busy} onClick={() => make(true)}>{busy ? <><Spin />Making a new code</> : 'Stop the old PC'}</Button><Button look="quiet" className="h-11" disabled={busy} onClick={() => setAsking(false)}>Keep it</Button></div>
         </div>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">Changing PCs? On the old one, open This PC, Licence, then Move licence. If it is broken, <button type="button" onClick={() => setAsking(true)} className="underline underline-offset-4">get a new code</button>.</p>
@@ -87,7 +88,7 @@ function Code({ licence, onNew }) {
   );
   return (
     <div>
-      <Button variant="outline" className="h-11" disabled={busy} onClick={() => make(false)}>{busy ? <><Spin />Making your code</> : 'Show my licence code'}</Button>
+      <Button look="quiet" className="h-11" disabled={busy} onClick={() => make(false)}>{busy ? <><Spin />Making your code</> : 'Show my licence code'}</Button>
       {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
     </div>
   );
@@ -128,7 +129,7 @@ export function WindowsInstall({ app }) {
   if (state !== 'known') return (
     <div className="space-y-4">
       {state === 'checking' ? <Button disabled className={main}><Spin />Checking your plan</Button>
-        : state === 'failed' ? <div className="flex flex-wrap gap-2"><Button className={main} onClick={() => { setState('checking'); look(); }}>Try again</Button><Button variant="outline" className="h-12" onClick={leave}>Sign out</Button></div>
+        : state === 'failed' ? <div className="flex flex-wrap gap-2"><Button className={main} onClick={() => { setState('checking'); look(); }}>Try again</Button><Button look="quiet" className="h-12" onClick={leave}>Sign out</Button></div>
           : <Button className={main} onClick={() => setAsking(true)}>Install</Button>}
       {problem && <Problem>{problem}</Problem>}
       {state === 'visitor' && <p className="text-sm text-muted-foreground">Included with every paid plan. <Link to="/pricing" className="text-foreground underline underline-offset-4">See plans</Link></p>}
@@ -139,7 +140,7 @@ export function WindowsInstall({ app }) {
   const who = <p className="text-sm text-muted-foreground">{mine.name}{mine.paid && mine.paidUntil && `, paid until ${day(mine.paidUntil)}`}. <button type="button" onClick={leave} className="underline underline-offset-4">Sign out</button></p>;
   if (!mine.paid) return (
     <div className="space-y-4">
-      <Button asChild className={main}><a href={`${links.admin}/dashboard/subscriptions`}>Choose a plan</a></Button>
+      <Action href={`${links.admin}/dashboard/subscriptions`}>Choose a plan</Action>
       <p className="max-w-md">The Windows app needs a paid plan. A free trial doesn’t include it.</p>
       {who}
     </div>

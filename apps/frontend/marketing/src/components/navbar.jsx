@@ -1,194 +1,149 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Button, AnimatedThemeToggler } from '@smo/ui';
+import { AndroidIcon, ArrowRight01Icon, ComputerIcon, DashboardSquare01Icon, HelpCircleIcon, Invoice01Icon, SmartPhone01Icon } from 'hugeicons-react';
+import { AnimatedThemeToggler } from '@smo/ui';
 import { cn } from '@smo/ui/lib/utils';
 import { navLinks, links } from '../data/site';
+import { useCurrentLink } from '../lib/use-current-link';
+import { Action } from './action';
+import { isNight } from '../lib/night';
 import { Brand } from './brand';
+import { NavGroup } from './nav-group';
 
-const BLOB_CLIP =
-  'polygon(74.8% 41.9%, 97.2% 73.2%, 100% 34.9%, 92.5% 0.4%, 87.5% 0%, 75% 28.6%, 58.5% 54.6%, 50.1% 56.8%, 46.9% 44%, 48.3% 17.4%, 24.7% 53.9%, 0% 27.9%, 11.9% 74.2%, 24.9% 54.1%, 68.6% 100%, 74.8% 41.9%)';
+const focusRing = 'rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const linkClass = cn('flex h-11 items-center whitespace-nowrap text-[15px] font-medium transition-colors', focusRing);
+const quiet = 'text-muted-foreground hover:text-foreground';
+const themeButton = 'glass-button glass-button-clear h-11 w-11 border-0 bg-transparent text-foreground hover:bg-transparent hover:text-foreground';
 
-function EcosystemBanner({ onDismiss }) {
-  return (
-    <div className="relative isolate flex items-center gap-x-6 overflow-hidden bg-zinc-900 px-4 py-2.5 text-zinc-100 sm:px-6 lg:px-8">
-      <div
-        aria-hidden="true"
-        className="absolute left-[max(-7rem,calc(50%-52rem))] top-1/2 -z-10 hidden -translate-y-1/2 transform-gpu blur-2xl sm:block"
-      >
-        <div
-          style={{ clipPath: BLOB_CLIP }}
-          className="aspect-[577/310] w-[36rem] bg-gradient-to-r from-yellow-300 to-amber-500 opacity-30"
-        />
-      </div>
-      <div
-        aria-hidden="true"
-        className="absolute left-[max(45rem,calc(50%+8rem))] top-1/2 -z-10 hidden -translate-y-1/2 transform-gpu blur-2xl sm:block"
-      >
-        <div
-          style={{ clipPath: BLOB_CLIP }}
-          className="aspect-[577/310] w-[36rem] bg-gradient-to-r from-yellow-300 to-amber-500 opacity-30"
-        />
-      </div>
+const ICONS = { '/#product': SmartPhone01Icon, '/#features': DashboardSquare01Icon, '/pricing': Invoice01Icon, '/windows': ComputerIcon, '/android': AndroidIcon, '/#faq': HelpCircleIcon };
 
-      <p className="flex-1 text-xs leading-6 sm:text-sm">
-        <strong className="font-semibold">The Webrizen Ecosystem</strong>
-        <svg viewBox="0 0 2 2" aria-hidden="true" className="mx-2 inline h-0.5 w-0.5 fill-current">
-          <circle r={1} cx={1} cy={1} />
-        </svg>
-        <span className="hidden md:inline">
-          From employee HR to complete hotel management, we build software that scales with you.
-        </span>
-        <span className="md:hidden">Software that scales with your business.</span>
-        <a href={links.ecosystem} className="ml-1.5 text-xs font-semibold underline underline-offset-2 opacity-80 hover:opacity-100">
-          See all products
-        </a>
-      </p>
+/**
+ * Logo and links straight on the page, with no bar. Once the page scrolls, the page's own colour
+ * fades in behind them so they stay readable. Below 1024px the links move into a panel that
+ * drops from the top, only as tall as it needs to be.
+ */
+export function Navbar() {
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const menuButton = useRef(null);
+  const { pathname } = useLocation();
+  const current = useCurrentLink();
+  const close = () => setOpen(false);
+  const night = isNight(pathname);
+  const pageMark = (to) => (to === pathname ? 'page' : undefined);
 
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="-m-3 flex h-11 w-11 items-center justify-center focus-visible:-outline-offset-4"
-        aria-label="Dismiss banner"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="h-5 w-5" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>
-    </div>
-  );
-}
-
-const Navbar = () => {
-  const [navIsOpened, setNavIsOpened] = useState(false);
-  const [isBannerVisible, setIsBannerVisible] = useState(true);
-  const location = useLocation();
-
-  // Close the drawer whenever the route changes.
   useEffect(() => {
-    setNavIsOpened(false);
-  }, [location.pathname, location.hash]);
-
-  // Close mobile menu on resize to desktop
-  useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= 1024) setNavIsOpened(false);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Lock body scroll while the drawer is open
+  // While the menu covers the page: no scrolling behind it, Escape closes it, and so does a wider window
   useEffect(() => {
-    document.body.style.overflow = navIsOpened ? 'hidden' : '';
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      menuButton.current?.focus();
+    };
+    const wide = window.matchMedia('(min-width: 1024px)');
+    const onWide = () => setOpen(false);
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    wide.addEventListener('change', onWide);
     return () => {
       document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey);
+      wide.removeEventListener('change', onWide);
     };
-  }, [navIsOpened]);
-
-  // Close on Escape
-  useEffect(() => {
-    const handleEscape = (e) => {
-      if (e.key === 'Escape') setNavIsOpened(false);
-    };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, []);
-
-  const closeNavbar = () => setNavIsOpened(false);
-  const toggleNavbar = () => setNavIsOpened((prev) => !prev);
-
-  const isActive = (to) => {
-    const [path] = to.split('#');
-    return path !== '/' && location.pathname === path;
-  };
+  }, [open]);
 
   return (
     <>
-      {isBannerVisible && <EcosystemBanner onDismiss={() => setIsBannerVisible(false)} />}
+    <div aria-hidden="true" onClick={close} className={cn('fixed inset-0 z-30 bg-black/60 transition-opacity duration-300 lg:hidden', !open && 'pointer-events-none opacity-0')} />
+    <header className={cn('sticky top-0 z-40 transition-colors duration-300', open ? 'bg-card' : scrolled && (night ? 'bg-background/70 backdrop-blur-lg [@media(pointer:coarse)]:bg-background/90 [@media(pointer:coarse)]:backdrop-blur-none' : 'bg-background'))}>
+      <nav aria-label="Primary" className={cn('container mx-auto flex items-center justify-between px-4 transition-[height] duration-300 md:px-8', scrolled ? 'h-16 lg:h-[72px]' : 'h-[72px] lg:h-[88px]')}>
+        <Brand onClick={close} />
+
+        <div className="hidden items-center lg:flex">
+          <ul className="flex items-center gap-6 xl:gap-8">
+            {navLinks.map(({ to, label, pages }) => (
+              <li key={label}>
+                {pages
+                  ? <NavGroup label={label} items={pages} icons={ICONS} className={cn(linkClass, current === to || pages.some((p) => p.to === current) ? 'text-foreground' : quiet)} />
+                  : <Link to={to} aria-current={pageMark(to)} className={cn(linkClass, current === to ? 'text-foreground' : quiet)}>{label}</Link>}
+              </li>
+            ))}
+          </ul>
+          <div className="ml-5 flex items-center gap-2.5 border-l border-foreground/20 pl-5 xl:ml-8 xl:pl-8">
+            {!night && <AnimatedThemeToggler className={themeButton} />}
+            <Action href={links.admin} look="quiet" small>Sign in</Action>
+            <Action to="/contact" small>Start free trial</Action>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 lg:hidden">
+          <Action to="/contact" small className={cn('hidden', !open && 'sm:inline-flex')}>Start free trial</Action>
+          {open && !night && <AnimatedThemeToggler className={themeButton} />}
+          <button
+            ref={menuButton}
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            aria-expanded={open}
+            aria-controls="mobile-menu"
+            className={cn('-mr-2.5 grid h-11 w-11 place-items-center', focusRing)}
+          >
+            <span aria-hidden="true" className="relative block h-2.5 w-6">
+              <span className={cn('absolute inset-x-0 top-0 h-0.5 bg-foreground transition-transform duration-300', open && 'translate-y-1 rotate-45')} />
+              <span className={cn('absolute inset-x-0 bottom-0 h-0.5 bg-foreground transition-transform duration-300', open && '-translate-y-1 -rotate-45')} />
+            </span>
+          </button>
+        </div>
+      </nav>
 
       <div
-        aria-hidden="true"
-        onClick={closeNavbar}
+        id="mobile-menu"
         className={cn(
-          'fixed inset-0 z-30 bg-zinc-900/40 transition-opacity duration-300 lg:hidden',
-          navIsOpened ? 'opacity-100' : 'pointer-events-none opacity-0'
+          'menu-panel absolute inset-x-0 top-full overflow-y-auto rounded-b-[28px] border-b border-foreground/10 bg-card shadow-2xl shadow-black/40 lg:hidden',
+          scrolled ? 'max-h-[calc(100dvh-4rem)]' : 'max-h-[calc(100dvh-72px)]',
+          !open && 'hidden'
         )}
-      />
-
-      <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-background/70 py-2 backdrop-blur-xl [backdrop-filter:blur(20px)_saturate(180%)]">
-        <nav className="container relative mx-auto flex w-full items-center justify-between gap-x-5 px-4 sm:px-6 lg:px-8" aria-label="Primary">
-          <div className="flex min-w-max items-center">
-            <Brand onClick={closeNavbar} />
-          </div>
-
-          <div
-            id="primary-navigation"
-            className={cn(
-              'absolute left-0 top-full w-full border-b border-border/60 bg-background/95 px-4 py-4 backdrop-blur-xl sm:px-6',
-              'max-h-[calc(100vh-4rem)] overflow-y-auto transition-all duration-300 ease-in-out',
-              'lg:relative lg:top-0 lg:flex lg:max-h-none lg:justify-between lg:overflow-visible lg:border-none lg:bg-transparent lg:px-0 lg:py-0 lg:dark:bg-transparent',
-              navIsOpened
-                ? 'visible translate-y-0 opacity-100'
-                : 'invisible -translate-y-2 opacity-0 lg:visible lg:translate-y-0 lg:opacity-100'
-            )}
-          >
-            <ul className="flex flex-col gap-1 text-sm text-zinc-700 dark:text-zinc-300 lg:w-full lg:flex-row lg:items-center lg:justify-center lg:gap-3 xl:gap-6">
-              {navLinks.map((link) => (
-                <li key={link.label}>
+      >
+        <div className="container mx-auto px-3 pb-5 pt-1 md:px-7">
+          <ul className="grid sm:grid-cols-2 sm:gap-x-4">
+            {navLinks.flatMap((link) => link.pages || link).map(({ to, label, hint }) => {
+              const Icon = ICONS[to];
+              const here = current === to;
+              return (
+                <li key={to}>
                   <Link
-                    to={link.to}
-                    onClick={closeNavbar}
-                    aria-current={isActive(link.to) ? 'page' : undefined}
-                    className={cn(
-                      'relative block whitespace-nowrap py-2.5 duration-300 ease-linear hover:text-yellow-700 dark:hover:text-yellow-400',
-                      'after:absolute after:bottom-0 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-yellow-600 after:duration-300 after:ease-linear hover:after:scale-100',
-                      isActive(link.to) && 'text-zinc-950 after:scale-100 dark:text-white'
-                    )}
+                    to={to}
+                    onClick={close}
+                    aria-current={pageMark(to)}
+                    className={cn('flex min-h-[68px] items-center gap-3.5 rounded-[18px] px-2 transition-colors active:bg-foreground/[0.06]', here && 'bg-foreground/[0.05]', focusRing)}
                   >
-                    {link.label}
+                    <span aria-hidden="true" className={cn('glass-button h-11 w-11 shrink-0 rounded-[14px]', here ? 'glass-button-mesh' : 'glass-button-clear')}>
+                      {Icon && <Icon size={20} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[17px] font-semibold leading-tight">{label}</span>
+                      <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{hint}</span>
+                    </span>
+                    <ArrowRight01Icon size={18} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                   </Link>
                 </li>
-              ))}
-            </ul>
-
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center lg:ml-4 lg:mt-0 lg:min-w-max">
-              <AnimatedThemeToggler className="border-none" />
-              <Button asChild variant="outline" className="w-full sm:w-auto">
-                <a href={links.admin}>Sign in</a>
-              </Button>
-              <Button asChild className="w-full depth-1 sm:w-auto">
-                <Link to="/contact" onClick={closeNavbar}>
-                  Get started
-                </Link>
-              </Button>
-            </div>
+              );
+            })}
+          </ul>
+          <div className="mt-3 grid grid-cols-[1fr_1.5fr] gap-2.5 border-t border-foreground/10 px-1 pt-4">
+            <Action href={links.admin} look="quiet" small className="h-12 px-3 text-[15px]">Sign in</Action>
+            <Action to="/contact" small onClick={close} className="h-12 px-3 text-[15px]">Start free trial</Action>
           </div>
-
-          <div className="flex items-center lg:hidden">
-            <button
-              type="button"
-              onClick={toggleNavbar}
-              aria-label={navIsOpened ? 'Close menu' : 'Open menu'}
-              aria-expanded={navIsOpened}
-              aria-controls="primary-navigation"
-              className="relative flex h-11 w-11 items-center justify-center border-l border-l-zinc-200 pl-3 outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-l-zinc-800"
-            >
-              <span className="flex flex-col gap-2">
-                <span
-                  aria-hidden="true"
-                  className={cn('flex h-0.5 w-5 bg-zinc-800 transition duration-300 dark:bg-zinc-300', navIsOpened && 'translate-y-[0.3125rem] rotate-45')}
-                />
-                <span
-                  aria-hidden="true"
-                  className={cn('flex h-0.5 w-5 bg-zinc-800 transition duration-300 dark:bg-zinc-300', navIsOpened && '-translate-y-[0.3125rem] -rotate-45')}
-                />
-              </span>
-            </button>
-          </div>
-        </nav>
-      </header>
+        </div>
+      </div>
+    </header>
     </>
   );
-};
-
-export { Navbar };
+}

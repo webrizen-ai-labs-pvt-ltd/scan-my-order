@@ -177,3 +177,281 @@
     border: 1px solid hsl(var(--border));
   }
 }
+
+/* Where the colours of the mesh sit; registered so the browser can glide them */
+@property --mesh-a { syntax: '<percentage>'; inherits: true; initial-value: 12%; }
+@property --mesh-b { syntax: '<percentage>'; inherits: true; initial-value: 88%; }
+@property --mesh-c { syntax: '<percentage>'; inherits: true; initial-value: 45%; }
+@keyframes mesh-drift {
+  0% { --mesh-a: 6%; --mesh-b: 94%; --mesh-c: 38%; }
+  33% { --mesh-a: 48%; --mesh-b: 72%; --mesh-c: 8%; }
+  66% { --mesh-a: 78%; --mesh-b: 22%; --mesh-c: 92%; }
+  100% { --mesh-a: 6%; --mesh-b: 94%; --mesh-c: 38%; }
+}
+
+/*
+ * Liquid glass button: a see-through body, a bright rim, light caught on the top edge, and colour
+ * that gathers at the bottom and spills onto the page. --tint is the colour in the glass.
+ */
+@layer components {
+  .glass-button {
+    --tint: 250 190 20;
+    --body: 255 250 235 / 0.55;
+    --shade: 255 255 255 / 0.95;
+    --rim-top: 255 255 255 / 1;
+    --rim-side: 146 104 0 / 0.38;
+    --rim-bottom: 202 138 4 / 0.9;
+    --shine: 255 255 255 / 1;
+    --edge: 255 255 255 / 0.9;
+    --pool: 0.8;
+    --spill: 0.5;
+    --drop: 90 64 0 / 0.16;
+
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+    border-radius: 999px;
+    color: rgb(24 18 4);
+    font-weight: 600;
+    background:
+      radial-gradient(85% 75% at 50% 112%, rgb(var(--tint) / var(--pool)), rgb(var(--tint) / calc(var(--pool) * 0.35)) 55%, transparent 100%),
+      linear-gradient(180deg, rgb(var(--shade)), transparent 60%),
+      rgb(var(--body));
+    backdrop-filter: blur(10px) saturate(160%);
+    -webkit-backdrop-filter: blur(10px) saturate(160%);
+    box-shadow:
+      inset 0 0 10px rgb(var(--tint) / 0.18),
+      inset 0 -5px 12px -2px rgb(var(--tint) / calc(var(--pool) * 0.75)),
+      0 14px 26px -10px rgb(var(--tint) / var(--spill)),
+      0 3px 8px -2px rgb(var(--drop));
+    transition: transform 0.2s ease, filter 0.2s ease, box-shadow 0.25s ease;
+  }
+
+  .dark .glass-button {
+    --body: 24 19 8 / 0.6;
+    --shade: 255 255 255 / 0.16;
+    --rim-top: 255 255 255 / 0.85;
+    --rim-side: 255 236 180 / 0.22;
+    --rim-bottom: 255 214 80 / 0.95;
+    --shine: 255 255 255 / 0.85;
+    --edge: 255 255 255 / 0.42;
+    --pool: 0.72;
+    --spill: 0.48;
+    --drop: 0 0 0 / 0.6;
+    color: #fff;
+  }
+
+  /* Clear glass, for the second choice next to a tinted button */
+  .glass-button-clear {
+    --tint: 148 163 184;
+    --body: 255 255 255 / 0.4;
+    --rim-side: 82 82 91 / 0.28;
+    --rim-bottom: 113 113 122 / 0.6;
+    --pool: 0.24;
+    --spill: 0.22;
+    --drop: 24 24 27 / 0.12;
+  }
+  .dark .glass-button-clear {
+    --tint: 203 213 225;
+    --body: 255 255 255 / 0.03;
+    --shade: 255 255 255 / 0.1;
+    --rim-top: 255 255 255 / 0.6;
+    --rim-side: 255 255 255 / 0.16;
+    --rim-bottom: 255 255 255 / 0.45;
+    --shine: 255 255 255 / 0.6;
+    --edge: 255 255 255 / 0.28;
+    --pool: 0.2;
+    --spill: 0.1;
+  }
+
+  /* The main button: a mesh of lemon, gold, orange and coral drifting inside the glass */
+  .glass-button-mesh,
+  .dark .glass-button-mesh {
+    --tint: 255 150 20;
+    --rim-top: 255 255 255 / 0.95;
+    --rim-side: 255 240 190 / 0.55;
+    --rim-bottom: 255 236 150 / 0.95;
+    --shine: 255 255 255 / 1;
+    --edge: 255 255 255 / 0.75;
+    --spill: 0.55;
+    color: rgb(36 18 0);
+    background:
+      radial-gradient(70% 130% at var(--mesh-a) 0%, rgb(255 243 150), transparent 70%),
+      radial-gradient(60% 140% at var(--mesh-b) 100%, rgb(255 122 60), transparent 72%),
+      radial-gradient(55% 120% at var(--mesh-c) 90%, rgb(255 158 128), transparent 70%),
+      radial-gradient(60% 120% at calc(100% - var(--mesh-a)) 10%, rgb(255 205 40), transparent 75%),
+      rgb(252 186 24);
+    box-shadow:
+      inset 0 0 10px rgb(255 255 255 / 0.25),
+      0 14px 28px -10px rgb(var(--tint) / var(--spill)),
+      0 3px 8px -2px rgb(var(--drop));
+    animation: mesh-drift 11s ease-in-out infinite;
+  }
+  [data-light] .glass-button-mesh { animation: none; }
+  .glass-button-mesh::after {
+    box-shadow:
+      inset 0 1px 0.5px rgb(var(--edge)),
+      inset 0 9px 9px -8px rgb(var(--edge)),
+      inset 0 -1px 0.5px rgb(255 255 255 / 0.5),
+      inset 0 -9px 10px -8px rgb(255 250 210 / 0.7);
+  }
+
+  .glass-button-danger,
+  .dark .glass-button-danger {
+    --tint: 239 68 68;
+    --rim-bottom: 248 113 113 / 0.9;
+  }
+
+  /* The rim: a thin line that changes from bright to coloured as it goes round */
+  .glass-button::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: linear-gradient(172deg, rgb(var(--rim-top)) 0%, rgb(var(--rim-side)) 34%, rgb(var(--rim-side)) 62%, rgb(var(--rim-bottom)) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  /* The thickness of the glass: a second edge just inside the rim, lit from above, with one crisp streak at the corner */
+  .glass-button::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(34px 5px at calc(100% - 30px) 2px, rgb(var(--shine)), transparent 100%);
+    box-shadow:
+      inset 0 1px 0.5px rgb(var(--edge)),
+      inset 0 9px 9px -9px rgb(var(--edge)),
+      inset 0 -1px 0.5px rgb(var(--tint) / 0.55),
+      inset 0 -8px 10px -8px rgb(var(--tint) / 0.8);
+    pointer-events: none;
+  }
+
+  @media (hover: hover) {
+    .glass-button:hover:not(:disabled) {
+      --spill: 0.7;
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+    .glass-button-clear:hover:not(:disabled) {
+      --pool: 0.4;
+      --spill: 0.28;
+    }
+  }
+  .glass-button:active:not(:disabled) {
+    transform: scale(0.975);
+  }
+  .glass-button:focus-visible {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 3px;
+  }
+  .glass-button:disabled {
+    opacity: 0.55;
+  }
+
+  /* Phones and tablets: no blur behind the buttons, it is redone for every picture that moves there */
+  @media (pointer: coarse) {
+    .glass-button { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+
+  /* People who ask their device for less transparency get a solid body */
+  @media (prefers-reduced-transparency: reduce) {
+    .glass-button { --body: 255 250 235 / 1; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .dark .glass-button { --body: 30 25 12 / 1; }
+  }
+}
+
+/* The phone menu slides out from under the bar, with a little of the button's warmth in its lower corner */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-10px); }
+}
+.menu-panel {
+  animation: menu-in 0.22s ease-out;
+  background-image: radial-gradient(90% 60% at 85% 108%, rgb(255 150 20 / 0.16), transparent 75%);
+}
+
+/* The landing page's walk through the 3D restaurant */
+.walk-loop {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity 0.18s linear;
+}
+@media (pointer: coarse) { .walk-panel { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: rgb(18 12 10 / 0.86) !important; } }
+.walk-loop.is-on { opacity: 1; transition-duration: 0.4s; }
+.walk-words { text-shadow: 0 0 2px rgb(8 5 4 / 0.55), 0 1px 16px rgb(8 5 4 / 0.8); }
+.walk-words a { text-shadow: none; }
+.walk-shade { position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s ease; }
+.walk-shade.is-on { opacity: 1; }
+.walk-shade-left { background: linear-gradient(90deg, rgb(8 5 4 / 0.9) 0%, rgb(8 5 4 / 0.74) 32%, rgb(8 5 4 / 0.18) 58%, transparent 72%); }
+.walk-shade-right { background: linear-gradient(270deg, rgb(8 5 4 / 0.9) 0%, rgb(8 5 4 / 0.74) 32%, rgb(8 5 4 / 0.18) 58%, transparent 72%); }
+.walk-shade-top { background: linear-gradient(180deg, rgb(8 6 16 / 0.72) 0%, rgb(8 6 16 / 0.4) 45%, transparent 75%); }
+.walk-shade-all { background: rgb(8 5 4 / 0.58); }
+@media (max-aspect-ratio: 17/20) {
+  .walk-shade-left, .walk-shade-right { background: linear-gradient(180deg, rgb(8 5 4 / 0.93) 0%, rgb(8 5 4 / 0.84) 42%, rgb(8 5 4 / 0.2) 62%, transparent 74%); }
+}
+.walk-panel {
+  border: 1px solid rgb(255 236 210 / 0.12);
+  border-radius: 28px;
+  background: rgb(18 12 10 / 0.82);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 30px 80px -30px rgb(0 0 0 / 0.7);
+}
+@media (min-width: 768px) {
+  .walk-panel { background: rgb(18 12 10 / 0.66); backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); }
+}
+
+/* The phones and the PC of the apps section stand on the same line */
+.apps-stage { display: flex; flex: 1; align-items: flex-end; justify-content: center; padding-bottom: 1rem; }
+.apps-pc { position: relative; width: 100%; margin-bottom: 3.1rem; padding: 0.7rem 0.7rem 1.4rem; border-radius: 1.3rem; background: linear-gradient(#2b2825, #171412); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 30px 70px -30px rgb(0 0 0 / 0.9), 0 0 110px -20px rgb(240 140 40 / 0.35); }
+.apps-pc img { display: block; width: 100%; height: auto; border-radius: 0.7rem; }
+.apps-pc::before { content: ''; position: absolute; left: 40%; right: 40%; top: 100%; height: 2.6rem; background: linear-gradient(#0f0d0b, #37312c); clip-path: polygon(12% 0, 88% 0, 100% 100%, 0 100%); }
+.apps-pc::after { content: ''; position: absolute; left: 30%; right: 30%; top: calc(100% + 2.5rem); height: 0.6rem; border-radius: 0.6rem 0.6rem 0.2rem 0.2rem; background: linear-gradient(#5a534b, #1c1916); }
+
+/* Pricing: glass cards in front of a huge word and a ribbon of light */
+.pricing-stage { position: relative; isolation: isolate; overflow: hidden; background: #0a0605; }
+.pricing-ribbon { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.12) 60px, #000 260px); mask-image: linear-gradient(rgb(0 0 0 / 0.12) 60px, #000 260px); }
+.pricing-word {
+  margin: 0.06em 0 -0.42em; font-family: Elsie, serif; font-size: clamp(6rem, 23vw, 20rem); line-height: 1; letter-spacing: -0.02em; text-align: center; white-space: nowrap; user-select: none;
+  color: transparent; background: linear-gradient(95deg, rgb(120 44 12 / 0.55) 5%, #f08a1c 45%, #ffe3a6 68%, #f6a52c 95%); -webkit-background-clip: text; background-clip: text; -webkit-mask-image: linear-gradient(#000 60%, transparent 72%); mask-image: linear-gradient(#000 60%, transparent 72%);
+}
+.plan-card {
+  position: relative; display: flex; flex-direction: column; border-radius: 30px; padding: 1.75rem;
+  border: 1px solid rgb(255 238 214 / 0.3);
+  background: linear-gradient(160deg, rgb(24 15 11 / 0.72), rgb(10 6 5 / 0.8));
+  backdrop-filter: blur(22px) saturate(130%); -webkit-backdrop-filter: blur(22px) saturate(130%);
+}
+.plan-card-bright { border-color: rgb(255 226 168 / 0.85); box-shadow: inset 0 0 34px rgb(255 178 74 / 0.5), inset 0 0 8px rgb(255 232 190 / 0.5), 0 0 60px -12px rgb(255 140 30 / 0.55); }
+.plan-price { font-size: 2.9rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; color: transparent; background: linear-gradient(100deg, #fff 35%, #b9a48c); -webkit-background-clip: text; background-clip: text; }
+@media (pointer: coarse) { .plan-card { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(160deg, rgb(24 15 11 / 0.9), rgb(10 6 5 / 0.93)); } }
+@media (min-width: 1024px) { .pricing-word { margin-top: -0.12em; } }
+
+/* The footer: warm light from below the people, who stand on the big name */
+.site-footer { background: #100a08; border-top: 1px solid rgb(255 214 150 / 0.14); }
+.site-footer-stage {
+  position: relative; margin: 3.5rem auto 0; padding: 0 1rem; max-width: 1500px;
+  background: radial-gradient(52% 62% at 50% 58%, rgb(214 104 26 / 0.42), rgb(150 60 16 / 0.16) 55%, transparent 100%);
+}
+.site-footer-people { overflow: hidden; margin: 0 -1rem; }
+.site-footer-people img { display: block; width: 94%; height: auto; margin: 0 auto; }
+.site-footer-name { display: block; width: 100%; height: auto; margin-top: -1.8%; font-family: Elsie, serif; }
+@media (max-width: 767px) {
+  /* On a phone the row is too wide: the staff in the middle stay in view */
+  .site-footer-stage { margin-top: 1.5rem; }
+  .site-footer-people img { width: 215%; max-width: none; margin-left: -57.5%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    @keyframes footer-people { from { transform: translateY(70%); } to { transform: none; } }
+    .site-footer-people { view-timeline: --people block; }
+    .site-footer-people img { animation: footer-people linear both; animation-timeline: --people; animation-range: entry 20% cover 28%; }
+  }
+}

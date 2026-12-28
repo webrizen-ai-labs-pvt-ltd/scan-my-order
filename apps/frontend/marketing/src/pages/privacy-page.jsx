@@ -226,7 +226,6 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      description="How Scan My Order collects, uses and protects personal data of restaurants and their guests, and how to reach our Grievance Officer."
       intro={<p>Your data runs your restaurant or your meal, and that is all we use it for. Here is exactly what we collect and why.</p>}
       sections={sections}
     />

@@ -204,7 +204,6 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
-      description="The terms for using Scan My Order, for restaurants and their guests, including plans, payments and how to reach our Grievance Officer."
       intro={<p>The rules for using Scan My Order, written plainly. If anything is unclear, ask us before you agree.</p>}
       sections={sections}
     />

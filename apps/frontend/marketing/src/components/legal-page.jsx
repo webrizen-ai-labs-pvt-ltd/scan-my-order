@@ -3,10 +3,10 @@ import { legal } from '../data/site';
 
 /**
  * Shared layout for the legal pages: title, last-updated date, a contents list and numbered sections.
- * @param {{ title: string, description: string, intro: React.ReactNode, sections: { id: string, title: string, body: React.ReactNode }[] }} props
+ * @param {{ title: string, intro: React.ReactNode, sections: { id: string, title: string, body: React.ReactNode }[] }} props
  */
-export function LegalPage({ title, description, intro, sections }) {
-  usePageMeta({ title: `${title} — Scan My Order`, description });
+export function LegalPage({ title, intro, sections }) {
+  usePageMeta();
 
   return (
     <article className="container mx-auto max-w-3xl px-4 pb-24 pt-28 md:px-8 md:pt-36">

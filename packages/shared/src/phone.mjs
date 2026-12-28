@@ -33,10 +33,11 @@ function isRepeatedBlock(digits) {
 }
 
 /**
- * @param {string} input what the guest typed
+ * @param {string} input what the person typed
+ * @param {string} [why] what the number is for, said when it looks made up
  * @returns {{ phone: string } | { error: string }} the 10-digit number, or why it was rejected
  */
-export function checkIndianMobile(input) {
+export function checkIndianMobile(input, why = "We'll use it to tell you when your order is ready.") {
   let digits = String(input || '').replace(/[\s\-().]/g, '');
   if (!digits) return { error: 'Enter your mobile number' };
   if (digits.startsWith('+')) digits = digits.slice(1);
@@ -53,7 +54,7 @@ export function checkIndianMobile(input) {
     || longestRun(digits, 1) >= 8
     || longestRun(digits, -1) >= 8
     || isRepeatedBlock(digits);
-  if (fake) return { error: "That doesn't look like a real mobile number. We'll use it to tell you when your order is ready." };
+  if (fake) return { error: `That doesn't look like a real mobile number. ${why}` };
 
   return { phone: digits };
 }

@@ -28,11 +28,36 @@ const orderLimiter = rateLimit({
   message: "Too many orders from this device. Please wait a minute."
 });
 
+// The site's contact form: a few per visitor, and a ceiling for everyone together so nobody can flood the inbox
+const visitorIp = (req) => String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+const leadLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 5, keyFn: visitorIp, message: "Too many requests. Please try again in a few minutes." });
+const leadCeiling = rateLimit({ windowMs: 60 * 60 * 1000, max: 100, keyFn: () => "all", message: "We can't take requests right now. Please email us." });
+
 function readTableToken(req) {
   return req.headers['x-table-session-token'] || req.query.sessionToken || req.query.clientToken || null;
 }
 
 router.use("/notifications", publicNotificationRouter);
+
+// ---------------------------------------------------------
+// Marketing site
+// ---------------------------------------------------------
+// GET /api/public/plans  (the plans on sale, exactly as the admin panel has them)
+router.get("/plans", asyncHandler(async (_req, res) => {
+  const { getPlans } = require("../billing/subscription-service");
+  const plans = (await getPlans()).map(({ id, name, price, currency, maxStores, interval, description, features }) => (
+    { id, name, price, currency, maxStores, interval, description, features }
+  ));
+  res.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=600");
+  res.json(createApiResponse(plans));
+}));
+
+// POST /api/public/leads  { restaurant, name, phone, email?, city, stores, message?, website? }
+router.post("/leads", leadLimiter, leadCeiling, asyncHandler(async (req, res) => {
+  // People never see the "website" field; bots fill it in. Answer as usual, send nothing.
+  if (req.body?.website) return res.status(201).json(createApiResponse({ received: true }));
+  res.status(201).json(createApiResponse(await require("../leads/leads-service").submitLead(req.body)));
+}));
 
 // ---------------------------------------------------------
 // Slug Resolution (Unprotected by billing guard so customers can see basic info)

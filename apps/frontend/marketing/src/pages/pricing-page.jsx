@@ -1,120 +1,73 @@
-import { Link } from 'react-router-dom';
-import { Button } from '@smo/ui';
-import { pricing, faqs } from '../data/site';
+import { Fragment } from 'react';
+import { PLAN_FEATURES, PLAN_FEATURE_GROUPS } from '@smo/shared/plans';
+import { storesText, usePlans } from '../components/plans';
+import { PricingStage } from '../components/pricing-stage';
 import { SectionHeading } from '../components/section-heading';
-import { PricingCards } from '../components/pricing-cards';
-import { Reveal } from '../components/reveal';
-import { Byoak } from '../sections/byoak';
 import { Cta } from '../sections/cta';
 import { usePageMeta } from '../lib/use-page-meta';
 
-// Plan × capability matrix for the comparison table.
-const COMPARISON = [
-  { label: 'Stores included', values: ['1', 'Up to 5', 'Unlimited'] },
-  { label: 'QR menus, POS, KDS', values: [true, true, true] },
-  { label: 'Live floor plan', values: [true, true, true] },
-  { label: 'Inventory & recipes', values: [true, true, true] },
-  { label: 'Waiter calls & feedback', values: [true, true, true] },
-  { label: 'Store-manager roles', values: [false, true, true] },
-  { label: 'Promo codes', values: [false, true, true] },
-  { label: 'Table reservations', values: [false, true, true] },
-  { label: 'Custom domain for menus', values: [false, false, true] },
-  { label: 'Dedicated onboarding', values: [false, false, true] },
-  { label: 'Support', values: ['Email', 'Priority', 'SLA-backed'] },
-];
+const IN_EVERY_PLAN = ['QR menu', 'Counter billing', 'Kitchen screen', 'Tables and areas', 'Cash and own-UPI payments', 'Order history', 'Sales report', 'GST bills'];
 
-function Cell({ value }) {
-  if (value === true) {
-    return (
-      <span className="inline-flex h-5 w-5 items-center justify-center bg-yellow-400/25 text-yellow-800 dark:text-yellow-300" aria-label="Included">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-          <path d="M2 6.5l2.5 2.5L10 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-    );
-  }
-  if (value === false) return <span className="text-muted-foreground" aria-label="Not included">—</span>;
-  return <span>{value}</span>;
+function Row({ label, hint, children }) {
+  return (
+    <tr className="border-b border-border">
+      <th scope="row" className="py-3 pr-2 text-left sm:pr-4 font-normal">
+        {label}
+        {hint && <span className="mt-0.5 hidden max-w-md text-xs sm:block text-muted-foreground">{hint}</span>}
+      </th>
+      {children}
+    </tr>
+  );
 }
 
-const PRICING_FAQS = faqs.filter((f) => /pric|pay|API key|stop paying/i.test(f.q + f.a)).slice(0, 4);
+const Has = ({ yes }) => (
+  <td className="px-1 py-3 text-center sm:px-3">
+    {yes ? <span className="font-medium">Yes</span> : <span className="text-muted-foreground">No</span>}
+  </td>
+);
+
+function Compare({ plans }) {
+  return (
+    <section id="compare" className="scroll-mt-16 border-t border-border/70 py-16 md:py-24">
+      <div className="container mx-auto px-4 md:px-8">
+        <SectionHeading title="Compare the plans" />
+        <div className="mt-8 overflow-x-auto" tabIndex={0} role="region" aria-label="Plan comparison">
+          <table className="w-full text-[13px] max-sm:table-fixed sm:min-w-[36rem] sm:text-sm md:text-base">
+            <thead>
+              <tr className="border-b-2 border-foreground/30">
+                <td className="max-sm:w-[34%]" />
+                {plans.map((p) => <th key={p.id} scope="col" className="px-1 py-3 text-center sm:px-3 font-semibold">{p.name}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              <Row label="Stores">{plans.map((p) => <td key={p.id} className="px-1 py-3 text-center sm:px-3">{storesText(p.maxStores)}</td>)}</Row>
+              {IN_EVERY_PLAN.map((name) => <Row key={name} label={name}>{plans.map((p) => <Has key={p.id} yes />)}</Row>)}
+              {PLAN_FEATURE_GROUPS.map((group) => (
+                <Fragment key={group}>
+                  <tr><th scope="colgroup" colSpan={plans.length + 1} className="pb-2 pt-8 text-left font-semibold">{group}</th></tr>
+                  {PLAN_FEATURES.filter((f) => f.group === group).map((f) => (
+                    <Row key={f.key} label={f.label} hint={f.description}>
+                      {plans.map((p) => <Has key={p.id} yes={p.features.includes(f.key)} />)}
+                    </Row>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default function PricingPage() {
-  usePageMeta({
-    title: 'Pricing — Scan My Order',
-    description: 'Flat per-store pricing for QR menus, POS and kitchen display. No commission on orders.',
-  });
+  usePageMeta();
+  const plans = usePlans();
 
   return (
     <>
-      <section className="container mx-auto px-4 pt-16 pb-20 md:px-8 md:pt-24 md:pb-28">
-        <SectionHeading
-          eyebrow="Pricing"
-          title="Priced per store. Never per order."
-          body="Add unlimited staff, tables and menu items. You only pay for the locations you run, and payments settle straight to your own gateway."
-        />
-        <PricingCards className="mt-12" />
-      </section>
-
-      {/* Comparison */}
-      <section className="relative">
-        <div className="container mx-auto px-4 py-20 md:px-8 md:py-28">
-          <SectionHeading eyebrow="Compare" title="What’s in each plan." />
-          <Reveal className="mt-12 overflow-x-auto glass sheen depth-2 rounded-[var(--radius)]">
-            <table className="w-full min-w-[640px] text-sm">
-              <caption className="sr-only">Feature comparison across plans</caption>
-              <thead>
-                <tr className="border-b text-left">
-                  <th scope="col" className="px-5 py-4 font-medium text-muted-foreground">Capability</th>
-                  {pricing.plans.map((p) => (
-                    <th key={p.key} scope="col" className="px-5 py-4 font-semibold">
-                      {p.name}
-                      {p.highlighted && (
-                        <span className="ml-2 bg-primary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">
-                          Popular
-                        </span>
-                      )}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {COMPARISON.map((row) => (
-                  <tr key={row.label} className="border-b last:border-b-0 even:bg-muted/30">
-                    <th scope="row" className="px-5 py-3.5 text-left font-normal">{row.label}</th>
-                    {row.values.map((v, i) => (
-                      <td key={i} className="px-5 py-3.5">
-                        <Cell value={v} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Reveal>
-        </div>
-      </section>
-
-      <Byoak />
-
-      {/* Objection-handling FAQs */}
-      <section className="container mx-auto px-4 py-20 md:px-8 md:py-28">
-        <SectionHeading eyebrow="Before you decide" title="Common billing questions." />
-        <div className="mx-auto mt-12 grid max-w-4xl gap-5 md:grid-cols-2">
-          {PRICING_FAQS.map((f, i) => (
-            <Reveal key={f.q} delay={i * 0.05} className="glass sheen depth-2 rounded-[var(--radius)] p-6">
-              <h3 className="font-semibold">{f.q}</h3>
-              <p className="mt-2 text-sm text-muted-foreground text-pretty">{f.a}</p>
-            </Reveal>
-          ))}
-        </div>
-        <Reveal className="mt-10 text-center">
-          <Button asChild variant="link">
-            <Link to="/#faq">Read all FAQs</Link>
-          </Button>
-        </Reveal>
-      </section>
-
+      <PricingStage as="h1" plans={plans} title="One fixed price. No cut of your orders." body="Add as many staff, tables and dishes as you like. Plans differ by features and number of stores." className="-mt-[72px] pb-16 pt-28 md:pb-24 lg:-mt-[88px] lg:pt-36" />
+      {plans.length > 0 && <Compare plans={plans} />}
       <Cta />
     </>
   );

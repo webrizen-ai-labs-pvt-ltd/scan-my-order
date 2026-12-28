@@ -1,211 +1,166 @@
-import { useState } from 'react';
-import { Mail01Icon, CheckmarkCircle02Icon, ArrowRight01Icon } from 'hugeicons-react';
-import { Button, Input, Label } from '@smo/ui';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Input, Label } from '@smo/ui';
+import { checkIndianMobile } from '@smo/shared/phone';
 import { cn } from '@smo/ui/lib/utils';
 import { links } from '../data/site';
+import { sendLead } from '../lib/api';
+import { Button } from '../components/action';
 import { SectionHeading } from '../components/section-heading';
-import { Reveal } from '../components/reveal';
 import { usePageMeta } from '../lib/use-page-meta';
 
 const STORE_COUNTS = ['1', '2–5', '6–15', '16+'];
-
-const FIELDS = {
-  restaurant: { label: 'Restaurant or brand name', required: true },
-  name: { label: 'Your name', required: true },
-  email: { label: 'Work email', required: true, type: 'email' },
-  phone: { label: 'Phone (optional)', type: 'tel', autoComplete: 'tel' },
-  city: { label: 'City', required: true },
+// What people came for: a trial, or (from the Android page, ?about=android) the staff app
+const TRIAL = {
+  title: 'Start your free trial',
+  body: 'Tell us where to reach you. We contact you within one working day, create your account and help you put the menu in.',
+  points: ['14 days free, with every feature on', 'No card needed'],
+  button: 'Ask for my trial',
+  message: '',
 };
+const ANDROID = {
+  title: 'Get the Android app',
+  body: 'Tell us where to reach you. We contact you within one working day, send you the app and help you install it.',
+  points: ['Free with your Scan My Order account', 'No account yet? We set one up, free for 14 days'],
+  button: 'Ask for the app',
+  message: 'I’d like the Android app for my staff.',
+};
+
+const EMPTY = { restaurant: '', name: '', phone: '', city: '', email: '', stores: '1', message: '', website: '' };
+
+const FIELDS = [
+  { key: 'restaurant', label: 'Restaurant name', autoComplete: 'organization', missing: 'Enter your restaurant’s name' },
+  { key: 'name', label: 'Your name', autoComplete: 'name', missing: 'Enter your name' },
+  { key: 'phone', label: 'Mobile number', type: 'tel', inputMode: 'tel', autoComplete: 'tel' },
+  { key: 'city', label: 'City', autoComplete: 'address-level2', missing: 'Enter your city' },
+  { key: 'email', label: 'Email (optional)', type: 'email', autoComplete: 'email' },
+];
 
 function validate(values) {
   const errors = {};
-  for (const [key, cfg] of Object.entries(FIELDS)) {
-    if (cfg.required && !values[key]?.trim()) errors[key] = `${cfg.label} is required.`;
-  }
-  if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) {
-    errors.email = 'Enter a valid email address.';
-  }
+  for (const { key, missing } of FIELDS) if (missing && !values[key].trim()) errors[key] = missing;
+  const phone = checkIndianMobile(values.phone, "We'll use it to contact you.");
+  if (phone.error) errors.phone = phone.error;
+  if (values.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) errors.email = 'Check the email address';
   return errors;
 }
 
-// Composes a prefilled mailto: link — no backend endpoint exists for leads yet.
-function buildMailto(values) {
-  const subject = `Onboarding request — ${values.restaurant}`;
-  const body = [
-    `Restaurant: ${values.restaurant}`,
-    `Name: ${values.name}`,
-    `Email: ${values.email}`,
-    `Phone: ${values.phone || '-'}`,
-    `City: ${values.city}`,
-    `Locations: ${values.stores}`,
-    '',
-    values.message || '',
-  ].join('\n');
-  return `mailto:${links.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const boxClass = 'w-full rounded-[8px] border border-input bg-background px-3 text-base shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const linkClass = 'font-medium underline underline-offset-4';
+const EmailLink = () => <a href={`mailto:${links.contactEmail}`} className={linkClass}>{links.contactEmail}</a>;
+
+function Sent({ name }) {
+  const heading = useRef(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  return (
+    <div className="rounded-2xl border border-border bg-card p-6 sm:p-8">
+      <h2 ref={heading} tabIndex={-1} className="font-elsie text-3xl outline-none">Thank you, {name}.</h2>
+      <p className="mt-3 text-pretty text-muted-foreground">We have your details and will contact you within one working day.</p>
+      <p className="mt-4 text-pretty text-muted-foreground">Want to add something? Write to <EmailLink />.</p>
+    </div>
+  );
 }
 
-const fieldClass = 'h-11';
-const textareaClass =
-  'flex min-h-[120px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm';
-
 export default function ContactPage() {
-  usePageMeta({
-    title: 'Apply for onboarding — Scan My Order',
-    description: 'Tell us about your restaurant and we will set up your brand, menu and QR codes with you during beta.',
-  });
-
-  const [values, setValues] = useState({
-    restaurant: '',
-    name: '',
-    email: '',
-    phone: '',
-    city: '',
-    stores: STORE_COUNTS[0],
-    message: '',
-  });
+  usePageMeta();
+  const [search] = useSearchParams();
+  const about = search.get('about') === 'android' ? ANDROID : TRIAL;
+  const [values, setValues] = useState({ ...EMPTY, message: about.message });
   const [errors, setErrors] = useState({});
-  const [submitted, setSubmitted] = useState(false);
+  const [status, setStatus] = useState('idle'); // idle | sending | sent
+  const [problem, setProblem] = useState('');
 
   const update = (key) => (e) => {
     setValues((v) => ({ ...v, [key]: e.target.value }));
-    if (errors[key]) setErrors((er) => ({ ...er, [key]: undefined }));
+    setErrors((current) => ({ ...current, [key]: undefined }));
   };
 
-  const onSubmit = (e) => {
+  const onSubmit = async (e) => {
     e.preventDefault();
-    const nextErrors = validate(values);
-    setErrors(nextErrors);
-    const firstError = Object.keys(nextErrors)[0];
-    if (firstError) {
-      document.getElementById(`field-${firstError}`)?.focus();
+    if (status === 'sending') return;
+    const found = validate(values);
+    setErrors(found);
+    setProblem('');
+    const first = FIELDS.find((f) => found[f.key]);
+    if (first) {
+      document.getElementById(`field-${first.key}`)?.focus();
       return;
     }
-    window.location.href = buildMailto(values);
-    setSubmitted(true);
+    setStatus('sending');
+    try {
+      await sendLead(values);
+      setStatus('sent');
+    } catch (error) {
+      setStatus('idle');
+      // The server's own words help for a wrong field or too many tries; anything else is on our side
+      setProblem([400, 429].includes(error.status) && error.message ? error.message : 'Your request was not sent. Try again, or reach us directly:');
+    }
   };
 
   return (
-    <section className="container mx-auto px-4 pt-16 pb-24 md:px-8 md:pt-24 md:pb-32">
-      <div className="grid gap-12 lg:grid-cols-[1fr_1.3fr] lg:gap-20">
+    <section className="container mx-auto px-4 pb-20 pt-12 md:px-8 md:pb-28 md:pt-20">
+      <div className="grid gap-10 lg:grid-cols-[1fr_1.25fr] lg:gap-20">
         <div>
-          <SectionHeading
-            align="left"
-            eyebrow="Apply for onboarding"
-            title="Tell us about your restaurant."
-            body="Beta seats are free and limited. We reply within one business day and set up your brand, menu and QR codes with you on a call."
-          />
-
-          <Reveal delay={0.1} className="mt-8 space-y-4 text-sm">
-            <p className="flex items-start gap-2.5">
-              <CheckmarkCircle02Icon size={18} className="mt-0.5 shrink-0 text-yellow-700 dark:text-yellow-400" aria-hidden="true" />
-              No credit card, no contract during beta
-            </p>
-            <p className="flex items-start gap-2.5">
-              <CheckmarkCircle02Icon size={18} className="mt-0.5 shrink-0 text-yellow-700 dark:text-yellow-400" aria-hidden="true" />
-              Bring your own Razorpay keys — keep 100% of revenue
-            </p>
-            <p className="flex items-start gap-2.5">
-              <CheckmarkCircle02Icon size={18} className="mt-0.5 shrink-0 text-yellow-700 dark:text-yellow-400" aria-hidden="true" />
-              Print-ready table QR codes on day one
-            </p>
-          </Reveal>
-
-          <Reveal delay={0.15} className="mt-10 glass sheen depth-1 rounded-[var(--radius)] p-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Prefer email?</p>
-            <a
-              href={`mailto:${links.contactEmail}`}
-              className="mt-2 inline-flex min-h-[44px] items-center gap-2 text-sm font-medium hover:text-yellow-700 dark:hover:text-yellow-400"
-            >
-              <Mail01Icon size={16} aria-hidden="true" />
-              {links.contactEmail}
-            </a>
-          </Reveal>
+          <SectionHeading as="h1" title={about.title} body={about.body} />
+          <ul className="mt-6 space-y-2">
+            {about.points.map((point) => <li key={point}>{point}</li>)}
+          </ul>
+          <p className="mt-8 text-muted-foreground">
+            Rather write? <EmailLink />
+            {links.whatsapp && <> or <a href={`https://wa.me/${links.whatsapp}`} target="_blank" rel="noreferrer" className={linkClass}>WhatsApp</a></>}
+          </p>
         </div>
 
-        <Reveal delay={0.1}>
-          {submitted ? (
-            <div className="glass sheen depth-2 rounded-[var(--radius)] p-8" role="status">
-              <CheckmarkCircle02Icon size={32} className="text-yellow-700 dark:text-yellow-400" aria-hidden="true" />
-              <h2 className="mt-4 font-elsie text-2xl">Almost there.</h2>
-              <p className="mt-2 text-sm text-muted-foreground text-pretty">
-                Your email app should have opened with the request prefilled. Hit send and we’ll be in touch within
-                one business day. If nothing opened, write to us directly at{' '}
-                <a href={`mailto:${links.contactEmail}`} className="font-medium underline underline-offset-2">
-                  {links.contactEmail}
-                </a>
-                .
-              </p>
-              <Button variant="outline" className="mt-6" onClick={() => setSubmitted(false)}>
-                Edit my details
-              </Button>
-            </div>
-          ) : (
-            <form
-              onSubmit={onSubmit}
-              noValidate
-              className="glass sheen depth-2 rounded-[var(--radius)] p-6 sm:p-8"
-            >
-              <div className="grid gap-5 sm:grid-cols-2">
-                {Object.entries(FIELDS).map(([key, cfg]) => (
-                  <div key={key} className={cn('grid gap-1.5', key === 'restaurant' && 'sm:col-span-2')}>
-                    <Label htmlFor={`field-${key}`}>{cfg.label}</Label>
-                    <Input
-                      id={`field-${key}`}
-                      type={cfg.type || 'text'}
-                      autoComplete={cfg.autoComplete}
-                      value={values[key]}
-                      onChange={update(key)}
-                      required={cfg.required}
-                      aria-invalid={!!errors[key]}
-                      aria-describedby={errors[key] ? `error-${key}` : undefined}
-                      className={cn(fieldClass, errors[key] && 'border-destructive focus-visible:ring-destructive')}
-                    />
-                    {errors[key] && (
-                      <p id={`error-${key}`} className="text-xs text-destructive">
-                        {errors[key]}
-                      </p>
-                    )}
-                  </div>
-                ))}
-
-                <div className="grid gap-1.5">
-                  <Label htmlFor="field-stores">Number of locations</Label>
-                  <select
-                    id="field-stores"
-                    value={values.stores}
-                    onChange={update('stores')}
-                    className="flex h-11 w-full rounded-md border border-input bg-transparent px-3 text-base shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
-                  >
-                    {STORE_COUNTS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid gap-1.5 sm:col-span-2">
-                  <Label htmlFor="field-message">Anything we should know? (optional)</Label>
-                  <textarea
-                    id="field-message"
-                    value={values.message}
-                    onChange={update('message')}
-                    placeholder="Cuisine, current tools, when you’d like to go live…"
-                    className={textareaClass}
+        {status === 'sent' ? <Sent name={values.name.trim()} /> : (
+          <form onSubmit={onSubmit} noValidate className="rounded-2xl border border-border bg-card p-5 sm:p-8">
+            <div className="grid gap-5 sm:grid-cols-2">
+              {FIELDS.map(({ key, label, missing, ...input }) => (
+                <div key={key} className={cn('grid content-start gap-2', key === 'restaurant' && 'sm:col-span-2')}>
+                  <Label htmlFor={`field-${key}`}>{label}</Label>
+                  <Input
+                    id={`field-${key}`}
+                    value={values[key]}
+                    onChange={update(key)}
+                    required={key !== 'email'}
+                    aria-invalid={Boolean(errors[key])}
+                    aria-describedby={errors[key] ? `error-${key}` : undefined}
+                    className={cn(boxClass, 'h-12', errors[key] && 'border-destructive')}
+                    {...input}
                   />
+                  {errors[key] && <p id={`error-${key}`} className="text-sm text-red-700 dark:text-red-400">{errors[key]}</p>}
                 </div>
+              ))}
+
+              <div className="grid content-start gap-2">
+                <Label htmlFor="field-stores">Number of outlets</Label>
+                <select id="field-stores" value={values.stores} onChange={update('stores')} className={cn(boxClass, 'h-12')}>
+                  {STORE_COUNTS.map((c) => <option key={c} value={c} className="bg-background">{c}</option>)}
+                </select>
               </div>
 
-              <Button type="submit" size="lg" className="mt-6 w-full">
-                Send request
-                <ArrowRight01Icon />
-              </Button>
-              <p className="mt-3 text-center text-xs text-muted-foreground">
-                This opens your email app with the details prefilled.
-              </p>
-            </form>
-          )}
-        </Reveal>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="field-message">Anything we should know? (optional)</Label>
+                <textarea id="field-message" value={values.message} onChange={update('message')} maxLength={2000} rows={4} className={cn(boxClass, 'py-2.5')} />
+              </div>
+            </div>
+
+            {/* For bots only: people never see or reach this field */}
+            <div aria-hidden="true" className="absolute -left-[9999px]">
+              <label>Website<input type="text" tabIndex={-1} autoComplete="off" value={values.website} onChange={update('website')} /></label>
+            </div>
+
+            <div role="alert">
+              {problem && <p className="mt-5 rounded-[8px] border border-red-500/50 bg-red-500/10 p-3 text-sm">{problem} <EmailLink /></p>}
+            </div>
+
+            <Button type="submit" disabled={status === 'sending'} className="mt-6 w-full">
+              {status === 'sending' ? 'Sending' : about.button}
+            </Button>
+            <p className="mt-3 text-center text-sm text-muted-foreground">
+              We use these details only to contact you. <a href="/privacy" target="_blank" className="underline underline-offset-4">Privacy Policy</a>
+            </p>
+          </form>
+        )}
       </div>
     </section>
   );

@@ -1,12 +1,16 @@
 import { Link } from 'react-router-dom';
 
-/** Wordmark: "Scan [logo] Order". Shared by navbar and footer. */
+/** Logo and name. Shared by the navigation and the footer. */
 export function Brand({ onClick }) {
   return (
-    <Link to="/" onClick={onClick} aria-label="Scan My Order — home" className="inline-flex items-center gap-1.5">
-      <span className="font-elsie text-lg text-[#050f2c] dark:text-white">Scan</span>
-      <img src="/logo.png" alt="" width={32} height={32} className="h-8 w-8 object-contain" />
-      <span className="font-elsie text-lg text-[#050f2c] dark:text-white">Order</span>
+    <Link
+      to="/"
+      onClick={onClick}
+      aria-label="Scan My Order, home"
+      className="inline-flex h-11 items-center gap-2.5 whitespace-nowrap rounded-md text-[19px] font-bold tracking-[-0.02em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <img src="/logo.png" alt="" width={34} height={34} className="h-[34px] w-[34px] object-contain" />
+      Scan My Order
     </Link>
   );
 }
