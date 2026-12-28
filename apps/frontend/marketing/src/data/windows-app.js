@@ -1,6 +1,6 @@
 // Words, facts and pictures of the Windows app's page. Version, size and what's new come from the server.
 export const windowsApp = {
-  line: 'Billing, kitchen and QR orders on your restaurant’s own PC. When the internet drops, the counter keeps working.',
+  line: 'Restaurant billing that works without internet. Bills, kitchen tickets and reports run on your own PC, so the counter keeps going when the line drops.',
   pictures: [
     { src: '/windows-app/counter.webp', alt: 'The counter with dishes and a new bill', caption: 'Take an order at the counter' },
     { src: '/windows-app/sales.webp', alt: 'Sales of the day by hour, payment and order type', caption: 'Sales, GST and how it was paid' },

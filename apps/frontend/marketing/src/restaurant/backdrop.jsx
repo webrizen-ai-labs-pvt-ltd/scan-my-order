@@ -52,7 +52,7 @@ export function Backdrop({ page }) {
       {/* The first picture shows at once, before anything else has loaded */}
       <picture>
         <source media="(max-aspect-ratio: 17/20)" srcSet={film('tall', 'still-0.webp')} />
-        <img src={film('wide', 'still-0.webp')} alt="" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={film('wide', 'still-0.webp')} alt="" {...{ fetchpriority: 'high' }} className="absolute inset-0 h-full w-full object-cover" />
       </picture>
       <div ref={stage} className="absolute inset-0"><canvas ref={canvas} className="absolute inset-0 h-full w-full object-cover" /></div>
       <div ref={liveBox} className={cn('absolute inset-0 transition-opacity duration-700', live ? 'opacity-100' : 'opacity-0')} />

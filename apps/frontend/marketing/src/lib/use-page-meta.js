@@ -16,7 +16,7 @@ export function usePageMeta() {
     set('meta[property="og:title"]', title);
     set('meta[property="og:description"]', description);
     set('meta[property="og:url"]', SITE_URL + path);
-    set('meta[name="robots"]', meta ? 'index, follow' : 'noindex');
+    set('meta[name="robots"]', meta ? 'index, follow, max-image-preview:large' : 'noindex');
     document.querySelector('link[rel="canonical"]')?.setAttribute('href', SITE_URL + (meta ? path : '/'));
   }, [pathname]);
 }

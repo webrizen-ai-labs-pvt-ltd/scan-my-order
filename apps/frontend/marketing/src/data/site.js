@@ -1,6 +1,8 @@
 // Single source of truth for marketing copy and links.
 // Plans and prices are NOT here: they come from the admin panel through the API (see data/plans.js).
 
+import { topics } from './topics.js';
+
 // Vite fills these in; the build config, which also reads this file, has no import.meta.env
 const env = import.meta.env || {};
 
@@ -150,11 +152,23 @@ export const faqs = [
   },
 ];
 
+export const pricingFaqs = [
+  {
+    q: 'Which plan does a single restaurant need?',
+    a: 'Starter covers one outlet with counter billing, the QR menu, a kitchen screen, the waiter panel, GST bills and the sales report. Choose Growth if you also want stock and recipes, online payments through Razorpay, table reservations or more than one outlet.',
+  },
+  ...faqs.filter((f) => /cut of my orders|free trial|subscription ends/.test(f.q)),
+  {
+    q: 'Is the number of staff, tables or orders limited?',
+    a: 'No. Add as many as you like in every plan. Plans differ by features and by the number of outlets.',
+  },
+];
+
 export const footerColumns = [
   {
     heading: 'Product',
     items: [
-      { label: 'Features', to: '/#features' },
+      ...topics.map(({ name, path }) => ({ label: name, to: path })),
       { label: 'Pricing', to: '/pricing' },
       { label: 'FAQ', to: '/#faq' },
     ],

@@ -1,9 +1,45 @@
 import { readFileSync } from 'node:fs';
 import { SITE_URL, pageMeta } from './src/data/page-meta.js';
-import { faqs, legal } from './src/data/site.js';
+import { faqs, legal, links, pricingFaqs } from './src/data/site.js';
+import { plansCopy } from './src/data/plans.js';
+import { topicAt } from './src/data/topics.js';
 
 const escape = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const json = (data) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c')}</script>`;
+
+const questions = (items) => json({ '@type': 'FAQPage', mainEntity: items.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) });
+const company = { '@type': 'Organization', '@id': `${SITE_URL}/#company` };
+
+/** What a page is about, in the form search engines read. Only facts that the page itself shows. */
+function factsFor(path) {
+  const { title, description } = pageMeta[path];
+  const app = (more) => json({ '@type': 'SoftwareApplication', applicationCategory: 'BusinessApplication', url: SITE_URL + path, description, publisher: company, ...more });
+  const plans = plansCopy.map((p) => ({
+    '@type': 'Offer', name: p.name, description: p.description, price: p.price, priceCurrency: p.currency, url: `${SITE_URL}/pricing`,
+    priceSpecification: { '@type': 'UnitPriceSpecification', price: p.price, priceCurrency: p.currency, unitText: 'month', billingDuration: 'P1M' },
+  }));
+  if (path === '/') {
+    return [
+      json({ '@type': 'WebSite', name: 'Scan My Order', alternateName: ['ScanMyOrder', 'scanmyorder.com'], url: `${SITE_URL}/` }),
+      json({
+        ...company, name: 'Scan My Order', legalName: legal.company, url: `${SITE_URL}/`, logo: `${SITE_URL}/logo.png`, email: links.contactEmail,
+        contactPoint: { '@type': 'ContactPoint', contactType: 'sales', telephone: `+${links.whatsapp}`, email: links.contactEmail, areaServed: 'IN' },
+      }),
+      app({ name: 'Scan My Order', operatingSystem: 'Web, Windows, Android', offers: plans }),
+      questions(faqs),
+    ];
+  }
+  const topic = topicAt(path);
+  const crumbs = json({
+    '@type': 'BreadcrumbList',
+    itemListElement: [['Home', '/'], [topic?.name || title.split(' | ')[0], path]].map(([name, to], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE_URL + to })),
+  });
+  if (topic) return [crumbs, questions(topic.questions)];
+  if (path === '/pricing') return [crumbs, app({ name: 'Scan My Order', url: `${SITE_URL}/`, operatingSystem: 'Web, Windows, Android', offers: plans }), questions(pricingFaqs)];
+  if (path === '/windows') return [crumbs, app({ name: 'Scan My Order OS', operatingSystem: 'Windows 10, Windows 11' })];
+  if (path === '/android') return [crumbs, app({ name: 'Scan My Order Lite', operatingSystem: 'Android' })];
+  return [crumbs];
+}
 
 function headFor(path) {
   const meta = pageMeta[path];
@@ -12,7 +48,7 @@ function headFor(path) {
   const tags = [
     `<title>${escape(title)}</title>`,
     `<meta name="description" content="${escape(description)}" />`,
-    `<meta name="robots" content="${meta ? 'index, follow' : 'noindex'}" />`,
+    `<meta name="robots" content="${meta ? 'index, follow, max-image-preview:large' : 'noindex'}" />`,
     `<link rel="canonical" href="${meta ? url : `${SITE_URL}/`}" />`,
     '<meta property="og:type" content="website" />',
     '<meta property="og:site_name" content="Scan My Order" />',
@@ -26,19 +62,13 @@ function headFor(path) {
     '<meta property="og:image:alt" content="Scan My Order billing screen and the menu on a guest’s phone" />',
     '<meta name="twitter:card" content="summary_large_image" />',
   ];
-  if (path === '/') {
-    tags.push(
-      json({ '@type': 'Organization', name: 'Scan My Order', legalName: legal.company, url: SITE_URL, logo: `${SITE_URL}/logo.png` }),
-      json({ '@type': 'SoftwareApplication', name: 'Scan My Order', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Windows, Android', url: SITE_URL, description }),
-      json({ '@type': 'FAQPage', mainEntity: faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) })
-    );
-  }
+  if (meta) tags.push(...factsFor(path));
   return tags.join('\n  ');
 }
 
 /**
- * Google and link previews read a page before its scripts run, so the build writes an HTML file
- * per page with that page's own title, description and preview tags. It also adds robots.txt,
+ * The build writes an HTML file per page with that page's own title, description, preview tags and
+ * facts for search engines. (prerender.mjs then puts the page's words in.) It also adds robots.txt,
  * sitemap.xml, the preview picture and a 404 page. These stay out of packages/shared/public,
  * which every app shares.
  */
@@ -46,6 +76,7 @@ export function seo() {
   let building = false;
   return {
     name: 'smo-seo',
+    apply: (_config, { isSsrBuild }) => !isSsrBuild, // not for the build that prerender.mjs uses
     configResolved(config) { building = config.command === 'build'; },
     transformIndexHtml: {
       order: 'pre',
@@ -65,6 +96,7 @@ export function seo() {
           else add(`${path.slice(1)}.html`, html);
         }
         add('404.html', shell.replace('<!--seo-->', () => headFor('/404')));
+        add('icon-192.png', readFileSync(new URL('./src/assets/icon-192.png', import.meta.url)));
         add('share.jpg', readFileSync(new URL('./src/assets/share.jpg', import.meta.url)));
         add('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
         add('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${Object.keys(pageMeta).map((path) => `  <url><loc>${SITE_URL}${path}</loc></url>`).join('\n')}\n</urlset>\n`);

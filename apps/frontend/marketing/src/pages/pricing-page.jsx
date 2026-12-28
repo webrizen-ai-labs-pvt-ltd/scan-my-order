@@ -3,6 +3,8 @@ import { PLAN_FEATURES, PLAN_FEATURE_GROUPS } from '@smo/shared/plans';
 import { storesText, usePlans } from '../components/plans';
 import { PricingStage } from '../components/pricing-stage';
 import { SectionHeading } from '../components/section-heading';
+import { Questions } from '../components/questions';
+import { pricingFaqs } from '../data/site';
 import { Cta } from '../sections/cta';
 import { usePageMeta } from '../lib/use-page-meta';
 
@@ -68,6 +70,12 @@ export default function PricingPage() {
     <>
       <PricingStage as="h1" plans={plans} title="One fixed price. No cut of your orders." body="Add as many staff, tables and dishes as you like. Plans differ by features and number of stores." className="-mt-[72px] pb-16 pt-28 md:pb-24 lg:-mt-[88px] lg:pt-36" />
       {plans.length > 0 && <Compare plans={plans} />}
+      <section className="border-t border-border/70 py-16 md:py-24">
+        <div className="container mx-auto grid gap-6 px-4 md:px-8 lg:grid-cols-[15rem_1fr] lg:gap-12">
+          <SectionHeading title="Questions" />
+          <Questions items={pricingFaqs} />
+        </div>
+      </section>
       <Cta />
     </>
   );

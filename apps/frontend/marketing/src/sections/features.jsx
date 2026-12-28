@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom';
 import { featureGroups } from '../data/site';
+import { topics } from '../data/topics';
 import { SectionHeading } from '../components/section-heading';
 
 export function Features() {
@@ -21,6 +23,7 @@ export function Features() {
             </div>
           ))}
         </div>
+        <p className="mb-5 border-t border-border pt-6 text-pretty leading-[2]">Read more about {topics.map((t, i) => <span key={t.path}>{i > 0 && (i === topics.length - 1 ? ' and ' : ', ')}<Link to={t.path} className="whitespace-nowrap font-medium underline underline-offset-4">{t.name.replace(/^(?!QR)./, (c) => c.toLowerCase())}</Link></span>)}.</p>
         <p className="text-sm text-muted-foreground">Some of these depend on your plan. The pricing page shows which.</p>
       </div>
     </section>

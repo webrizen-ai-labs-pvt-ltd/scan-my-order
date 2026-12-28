@@ -4,6 +4,7 @@ import HomePage from './pages/home-page'
 import { Navbar } from './components/navbar'
 import { Footer } from './components/footer'
 import { ScrollManager } from './components/scroll-manager'
+import { topics } from './data/topics'
 import { isNight } from './lib/night'
 
 const PricingPage = lazy(() => import('./pages/pricing-page'))
@@ -12,6 +13,7 @@ const PrivacyPage = lazy(() => import('./pages/privacy-page'))
 const TermsPage = lazy(() => import('./pages/terms-page'))
 const WindowsPage = lazy(() => import('./pages/windows-page'))
 const AndroidPage = lazy(() => import('./pages/android-page'))
+const TopicPage = lazy(() => import('./pages/topic-page'))
 const NotFoundPage = lazy(() => import('./pages/not-found-page'))
 
 function App() {
@@ -33,6 +35,7 @@ function App() {
             <Route path="/pricing" element={<PricingPage />} />
             <Route path="/windows" element={<WindowsPage />} />
             <Route path="/android" element={<AndroidPage />} />
+            {topics.map(({ path }) => <Route key={path} path={path} element={<TopicPage />} />)}
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />

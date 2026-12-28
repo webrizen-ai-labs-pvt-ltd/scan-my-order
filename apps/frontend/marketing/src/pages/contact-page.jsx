@@ -64,8 +64,14 @@ function Sent({ name }) {
 export default function ContactPage() {
   usePageMeta();
   const [search] = useSearchParams();
-  const about = search.get('about') === 'android' ? ANDROID : TRIAL;
-  const [values, setValues] = useState({ ...EMPTY, message: about.message });
+  // The page's file is written for the trial, so the other version comes in right after it opens
+  const [about, setAbout] = useState(TRIAL);
+  useEffect(() => {
+    if (search.get('about') !== 'android') return;
+    setAbout(ANDROID);
+    setValues((v) => ({ ...v, message: v.message || ANDROID.message }));
+  }, [search]);
+  const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [status, setStatus] = useState('idle'); // idle | sending | sent
   const [problem, setProblem] = useState('');

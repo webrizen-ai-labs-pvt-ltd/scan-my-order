@@ -97,7 +97,7 @@ function Code({ licence, onNew }) {
 /** The store's install button and everything that follows it. `app` is null while there is nothing to download. */
 export function WindowsInstall({ app }) {
   const [mine, setMine] = useState(null);
-  const [state, setState] = useState(isSignedIn() ? 'checking' : 'visitor'); // visitor, checking, known, failed
+  const [state, setState] = useState('visitor'); // visitor, checking, known, failed
   const [asking, setAsking] = useState(false);
   const [download, setDownload] = useState('idle'); // idle, busy, started
   const [problem, setProblem] = useState('');
@@ -107,7 +107,7 @@ export function WindowsInstall({ app }) {
     setProblem('');
     try { setMine(await getMine()); setState('known'); } catch (error) { setProblem(error.message); setState(isSignedIn() ? 'failed' : 'visitor'); }
   }, []);
-  useEffect(() => { if (isSignedIn()) look(); }, [look]);
+  useEffect(() => { if (isSignedIn()) { setState('checking'); look(); } }, [look]);
 
   const install = async () => {
     setDownload('busy');

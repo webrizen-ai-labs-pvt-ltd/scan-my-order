@@ -44,7 +44,6 @@ const VIEWS = [
 export function ProductTour() {
   const [active, setActive] = useState(2); // the guest and counter screens are already at the top of the page
   const tabs = useRef([]);
-  const view = VIEWS[active];
 
   const onKeyDown = (e) => {
     const to = { ArrowRight: active + 1, ArrowLeft: active - 1, Home: 0, End: VIEWS.length - 1 }[e.key];
@@ -69,7 +68,7 @@ export function ProductTour() {
               role="tab"
               id={`tab-${v.key}`}
               aria-selected={i === active}
-              aria-controls="tour-panel"
+              aria-controls={`panel-${v.key}`}
               tabIndex={i === active ? 0 : -1}
               onClick={() => setActive(i)}
               className={cn(
@@ -83,15 +82,17 @@ export function ProductTour() {
           ))}
         </div>
 
-        <div id="tour-panel" role="tabpanel" aria-labelledby={`tab-${view.key}`} className="mt-8 grid gap-8 lg:grid-cols-[19rem_1fr] lg:gap-14">
-          <div>
-            <h3 className="text-2xl font-semibold tracking-tight text-balance">{view.title}</h3>
-            <p className="mt-3 text-pretty text-muted-foreground">{view.body}</p>
+        {VIEWS.map((view, i) => (
+          <div key={view.key} id={`panel-${view.key}`} role="tabpanel" aria-labelledby={`tab-${view.key}`} hidden={i !== active} className={cn('mt-8 gap-8 lg:grid-cols-[19rem_1fr] lg:gap-14', i === active && 'grid')}>
+            <div>
+              <h3 className="text-2xl font-semibold tracking-tight text-balance">{view.title}</h3>
+              <p className="mt-3 text-pretty text-muted-foreground">{view.body}</p>
+            </div>
+            {view.phone
+              ? <Phone src={view.phone} alt={view.alt} className="mx-auto w-64 lg:w-[17rem]" />
+              : <Screen src={view.screen} alt={view.alt} focus={view.focus} className="self-start" />}
           </div>
-          {view.phone
-            ? <Phone key={view.key} src={view.phone} alt={view.alt} className="mx-auto w-64 lg:w-[17rem]" />
-            : <Screen key={view.key} src={view.screen} alt={view.alt} focus={view.focus} className="self-start" />}
-        </div>
+        ))}
         <p className="mt-6 text-sm text-muted-foreground">Shown with a made-up restaurant.</p>
       </div>
     </section>
