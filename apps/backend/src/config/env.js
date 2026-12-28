@@ -78,7 +78,10 @@ const env = {
     port: Number(readEnv("SMTP_PORT")),
     user: readEnv("SMTP_USER"),
     pass: readEnv("SMTP_PASS"),
-    from: readEnv("EMAIL_FROM")
+    from: readEnv("EMAIL_FROM"),
+    // Set on the live server: emails go through apps/email-helper, because Render's free plan blocks SMTP
+    helperUrl: process.env.EMAIL_HELPER_URL,
+    helperSecret: process.env.EMAIL_HELPER_SECRET
   },
   phonePe: {
     host: process.env.PHONEPE_HOST,

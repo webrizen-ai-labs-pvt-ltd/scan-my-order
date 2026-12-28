@@ -25,7 +25,25 @@ function getMailer() {
   return transporter;
 }
 
+/** Hands one email to apps/email-helper, which sends it from EMAIL_FROM. Fails when the mail server didn't take it. */
+async function sendWithHelper({ to, subject, text, html, replyTo, ...others }) {
+  const unknown = Object.keys(others);
+  if (unknown.length) throw new Error(`The email helper doesn't support: ${unknown.join(", ")}`);
+
+  const reply = await fetch(new URL("/api/send-email", env.email.helperUrl), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.email.helperSecret}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ to, subject, text, html, replyTo }),
+    signal: AbortSignal.timeout(25000)
+  });
+  const result = await reply.json().catch(() => ({}));
+  if (!reply.ok || !result.messageId) throw new Error(`Email helper ${reply.status}: ${result.error || "no reason given"}`);
+  return result;
+}
+
 function sendMail({ from = env.email.from, to, subject, text, html, ...options }) {
+  if (env.email.helperUrl) return sendWithHelper({ to, subject, text, html, ...options });
+
   if (!env.email.host || !env.email.user) {
     console.warn("[Mailer] Skipping email: SMTP_HOST or SMTP_USER is not configured.");
     return Promise.resolve(null);
