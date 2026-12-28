@@ -1,7 +1,13 @@
 {
   "framework": null,
-  "regions": ["sin1"],
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "regions": [
+    "sin1"
+  ],
   "functions": {
-    "api/send-email.js": { "maxDuration": 30 }
+    "api/send-email.js": {
+      "maxDuration": 30
+    }
   }
 }
