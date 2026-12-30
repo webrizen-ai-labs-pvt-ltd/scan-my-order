@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   Loading03Icon, Settings01Icon, Menu01Icon, QrCodeIcon, Tag01Icon, ZapIcon, Coins01Icon,
-  ArrowLeft01Icon, LinkSquare02Icon,
+  ArrowLeft01Icon, LinkSquare02Icon, SparklesIcon,
 } from 'hugeicons-react';
 import api from '../lib/api';
 import { StoreSettings } from '../components/store/store-settings';
 import { StoreMenuManager } from '../components/store-menu-manager';
+import { SpecialMenusManager } from '../components/special-menus/special-menus-manager';
 import { StoreMenuBuilder } from '../components/store-menu-builder';
 import { StoreTablesManager } from '../components/store-tables-manager';
 import { StorePromoManager } from '../components/store-promo-manager';
@@ -16,6 +17,7 @@ import { menuUrlFor } from '../lib/menu-url';
 const TABS = [
   { id: 'details', label: 'Details', icon: Settings01Icon },
   { id: 'menu', label: 'Menu', icon: Menu01Icon },
+  { id: 'special', label: 'Special menus', icon: SparklesIcon },
   { id: 'smart', label: 'Smart builder', icon: ZapIcon },
   { id: 'tables', label: 'Tables & QR', icon: QrCodeIcon },
   { id: 'promos', label: 'Promo codes', icon: Tag01Icon },
@@ -100,7 +102,7 @@ export const StoreEdit = () => {
 
       {/* Tabs */}
       <nav aria-label="Store sections" className="border-b border-zinc-200 dark:border-zinc-800 -mt-1">
-        <ul className="flex gap-1 overflow-x-auto">
+        <ul className="flex gap-1 overflow-x-auto overflow-y-hidden">
           {TABS.map(t => {
             const Icon = t.icon;
             const on = active === t.id;
@@ -129,8 +131,9 @@ export const StoreEdit = () => {
         <StoreSettings key={store.id} store={store} onSaved={(updated) => setStore(prev => ({ ...prev, ...updated, tenant: updated.tenant || prev.tenant }))} />
       )}
       {active !== 'details' && (
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden min-h-[480px]">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-clip min-h-[480px]">
           {active === 'menu' && <StoreMenuManager storeId={store.id} />}
+          {active === 'special' && <SpecialMenusManager storeId={store.id} />}
           {active === 'smart' && <div className="p-6"><StoreMenuBuilder storeId={store.id} /></div>}
           {active === 'tables' && <StoreTablesManager storeId={store.id} storeSlug={store.slug} brandSlug={store.tenant?.slug} storeName={store.name} brandLogo={store.tenant?.logo} />}
           {active === 'promos' && <StorePromoManager storeId={store.id} />}

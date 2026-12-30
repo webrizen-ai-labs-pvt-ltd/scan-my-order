@@ -67,6 +67,7 @@ const tenantSubscriptionCache = new MemoryCache(60000, 1000); // 60s TTL
 // Guest menu (on-sale dishes only) and staff menu (everything, with recipes) are different shapes: keep them apart
 const publicMenuCache = new MemoryCache(60000, 500); // 60s TTL
 const staffMenuCache = new MemoryCache(60000, 500); // 60s TTL
+const specialMenusCache = new MemoryCache(60000, 500); // 60s TTL
 const storeMetadataCache = new MemoryCache(60000, 500); // 60s TTL
 const tablesStatusCache = new MemoryCache(15000, 500); // 15s TTL
 const rawMaterialsCache = new MemoryCache(30000, 500); // 30s TTL
@@ -106,6 +107,7 @@ module.exports = {
   tenantSubscriptionCache,
   publicMenuCache,
   staffMenuCache,
+  specialMenusCache,
   storeMetadataCache,
   tablesStatusCache,
   rawMaterialsCache,

@@ -53,7 +53,7 @@ export const ComplimentaryDialog = ({ storeId, storeName, order, menu, onClose, 
   useEffect(() => {
     if (!orderId || menu) return undefined;
     let cancelled = false;
-    api.get(`/stores/${storeId}/menu`)
+    api.get(`/stores/${storeId}/menu`, { params: { live: 1 } })
       .then(res => { if (!cancelled) setFetchedMenu(res.data.data || []); })
       .catch(() => { if (!cancelled) setFetchedMenu([]); });
     return () => { cancelled = true; };

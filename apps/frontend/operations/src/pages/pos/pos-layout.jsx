@@ -8,6 +8,7 @@ import {
   Motorbike01Icon,
   Loading03Icon,
   Alert01Icon,
+  SparklesIcon,
 } from 'hugeicons-react';
 import api from '../../lib/api';
 import { useAuthStore } from '../../store/authStore';
@@ -15,6 +16,7 @@ import { usePosAutoPrint } from '../../components/pos/pos-auto-print';
 import { PrinterPill } from '../../components/printer-connect';
 import { usePosCartStore } from '../../store/pos-cart-store';
 import { usePosStoreData } from '../../hooks/use-pos-store-data';
+import { repriceMessage } from '../../lib/live-menu';
 import { useStoreStream } from '../../hooks/use-store-stream';
 import { PosToasts, usePosToasts } from '../../components/pos/pos-toasts';
 import { GuestUpiConfirmations } from '../../components/pos/guest-upi-confirmations';
@@ -157,6 +159,17 @@ export const PosLayout = () => {
     if (TABLE_EVENTS.has(msg.type) || msg.type === 'STREAM_RECONNECTED') refreshTables();
   }), [subscribe, refreshTables]);
 
+  /* A special menu switched on or off (here, or on its own schedule): new prices, also for the cart */
+  const { menu: liveMenu, reload: reloadData } = data;
+  useEffect(() => subscribe((msg) => {
+    if (msg.type === 'MENU_CHANGED' || msg.type === 'STREAM_RECONNECTED') reloadData();
+  }), [subscribe, reloadData]);
+  useEffect(() => {
+    if (usePosCartStore.getState().storeId !== selectedStoreId) return;
+    const message = repriceMessage(usePosCartStore.getState().reprice(liveMenu));
+    if (message) toast(message, 'info');
+  }, [liveMenu, selectedStoreId, toast]);
+
   const store = data.store || user?.store || null;
 
   /* Counter auto-print (kitchen tickets, paid QR bills), switched on per device in Settings → Printing */
@@ -252,6 +265,11 @@ export const PosLayout = () => {
           </span>
         </div>
       </header>
+      {data.menuInfo?.specialMenu && (
+        <p className="shrink-0 px-4 py-1.5 flex items-center justify-center gap-1.5 bg-violet-100 dark:bg-violet-500/15 border-b border-violet-200 dark:border-violet-500/30 text-xs font-semibold text-violet-900 dark:text-violet-200">
+          <SparklesIcon size={13} className="shrink-0" /> {data.menuInfo.specialMenu.name} is on. New orders use its prices.
+        </p>
+      )}
       {(streamStatus === 'reconnecting' || streamStatus === 'revoked') && (
         <div role="status" className="shrink-0 px-4 py-1.5 bg-amber-100 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-900 text-xs font-semibold text-amber-900 dark:text-amber-200 text-center">
           {streamStatus === 'revoked' ? 'Live updates stopped: please sign in again.' : 'Connection lost — reconnecting. Orders and tables will refresh when it’s back.'}

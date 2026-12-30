@@ -185,11 +185,19 @@ router.get("/stores/:storeId/menu", asyncHandler(async (req, res) => {
   const { storeId } = req.params;
   await require("../inventory/advanced-inventory-service").postDueStandingDeliveries(storeId).catch(() => {});
 
+  // A special menu (New Year, happy hour) goes on top of the normal one, as sold at this moment
+  const send = async (menu) => {
+    const { categories, info } = await require("../menu/special-menu-service").menuNow(storeId, menu);
+    // Guests see the usual price only when the special one is lower
+    for (const dish of categories.flatMap(c => c.items)) if (dish.normalPrice < dish.price) delete dish.normalPrice;
+    // Never kept past the moment the menu changes
+    const soon = info.nextChangeInMs != null && info.nextChangeInMs < 180000;
+    res.set("Cache-Control", soon ? "no-store" : "public, max-age=30, s-maxage=60, stale-while-revalidate=120");
+    res.json(createApiResponse(categories, info));
+  };
+
   const cachedMenu = publicMenuCache.get(storeId);
-  if (cachedMenu) {
-    res.set("Cache-Control", "public, max-age=30, s-maxage=60, stale-while-revalidate=120");
-    return res.json(createApiResponse(cachedMenu));
-  }
+  if (cachedMenu) return send(cachedMenu);
 
   const prisma = getPrismaClient();
 
@@ -223,8 +231,7 @@ router.get("/stores/:storeId/menu", asyncHandler(async (req, res) => {
   const populatedCategories = await decorateMenuRatings(storeId, categories.filter(category => category.items.length > 0));
 
   publicMenuCache.set(storeId, populatedCategories);
-  res.set("Cache-Control", "public, max-age=30, s-maxage=60, stale-while-revalidate=120");
-  res.json(createApiResponse(populatedCategories));
+  await send(populatedCategories);
 }));
 
 // POST /api/public/stores/:storeId/orders

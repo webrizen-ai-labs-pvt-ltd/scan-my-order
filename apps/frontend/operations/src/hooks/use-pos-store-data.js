@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '../lib/api';
+import { menuInfo, useMenuSwitch } from '../lib/live-menu';
 
 /* ─────────────────────────────────────────────────────────────────
    Stale-while-revalidate cache for POS store data
@@ -9,7 +10,7 @@ import api from '../lib/api';
    ───────────────────────────────────────────────────────────────── */
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX_AGE_MS = 30 * 60_000;
-const STORAGE_PREFIX = 'pos_cache_v3:';
+const STORAGE_PREFIX = 'pos_cache_v4:';
 const RESOURCES = ['menu', 'tables', 'store', 'promos'];
 
 const memory = new Map();
@@ -63,7 +64,7 @@ const isFresh = (entry) => Boolean(entry) && Date.now() - entry.ts < CACHE_TTL_M
 function fetchBundle(storeId) {
   if (inflight.has(storeId)) return inflight.get(storeId);
   const promise = Promise.allSettled([
-    api.get(`/stores/${storeId}/menu`),
+    api.get(`/stores/${storeId}/menu`, { params: { live: 1 } }),
     api.get(`/stores/${storeId}/tables`),
     api.get(`/stores/${storeId}`),
     api.get(`/stores/${storeId}/promos`),
@@ -77,6 +78,10 @@ function fetchBundle(storeId) {
         if (resource === 'menu' || resource === 'promos') data = data || [];
         writeCache(storeId, resource, data);
         out[resource] = data;
+        if (resource === 'menu') {
+          out.menuInfo = menuInfo(r.value);
+          writeCache(storeId, 'menuInfo', out.menuInfo);
+        }
       } else if (r.status === 'rejected') {
         out[`${resource}Error`] = r.reason?.response?.data?.error?.message || r.reason?.message || 'Request failed';
       }
@@ -96,6 +101,7 @@ export function usePosStoreData(storeId) {
     const snap = Object.fromEntries(RESOURCES.map(r => [r, readCache(storeId, r)]));
     return {
       menu: snap.menu?.data || [],
+      menuInfo: readCache(storeId, 'menuInfo')?.data || null,
       tables: snap.tables?.data || [],
       store: snap.store?.data || null,
       promos: snap.promos?.data || [],
@@ -112,6 +118,7 @@ export function usePosStoreData(storeId) {
     setState(prev => ({
       ...prev,
       menu: snap.menu?.data || (hasAny ? prev.menu : []),
+      menuInfo: readCache(storeId, 'menuInfo')?.data || null,
       tables: snap.tables?.data || (hasAny ? prev.tables : []),
       store: snap.store?.data || (hasAny ? prev.store : null),
       promos: snap.promos?.data || (hasAny ? prev.promos : []),
@@ -124,6 +131,7 @@ export function usePosStoreData(storeId) {
     const fresh = await fetchBundle(storeId);
     setState(prev => ({
       menu: fresh.menu ?? prev.menu,
+      menuInfo: fresh.menuInfo ?? prev.menuInfo,
       tables: fresh.tables ?? prev.tables,
       store: fresh.store ?? prev.store,
       promos: fresh.promos ?? prev.promos,
@@ -149,5 +157,6 @@ export function usePosStoreData(storeId) {
   }, [storeId]);
 
   const reload = useCallback(() => load({ force: true }), [load]);
+  useMenuSwitch(state.menuInfo, reload);
   return { ...state, reload, refreshTables };
 }

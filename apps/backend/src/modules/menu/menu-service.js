@@ -186,7 +186,8 @@ async function createMenuItem(actor, storeId, input) {
       shortCode,
       dietary,
       spiceLevel,
-      isPackaged: input.isPackaged === true
+      isPackaged: input.isPackaged === true,
+      specialOnly: input.specialOnly === true
     }
   });
   invalidateMenuCache(storeId);
@@ -213,7 +214,8 @@ async function updateMenuItem(actor, storeId, id, input) {
     where: { id },
     data: {
       categoryId, name, description, price, image, videoUrl, shortCode, dietary, spiceLevel, isManuallyDisabled,
-      isPackaged: typeof input.isPackaged === 'boolean' ? input.isPackaged : undefined
+      isPackaged: typeof input.isPackaged === 'boolean' ? input.isPackaged : undefined,
+      specialOnly: typeof input.specialOnly === 'boolean' ? input.specialOnly : undefined
     }
   });
   invalidateMenuCache(storeId);

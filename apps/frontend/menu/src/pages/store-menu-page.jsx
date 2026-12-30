@@ -118,7 +118,10 @@ const MenuItemCard = ({ item, cartItem, onAdd, onUpdateQuantity, onPlayVideo, br
           {item.name}
         </h3>
         <p className="mt-1 flex items-center gap-2.5 text-sm font-bold text-zinc-900 dark:text-zinc-100">
-          <span>₹{item.price}</span>
+          <span>
+            {item.normalPrice > item.price && <span className="mr-1.5 font-medium text-zinc-400 line-through dark:text-zinc-500">₹{item.normalPrice}</span>}
+            ₹{item.price}
+          </span>
           <DishRating rating={item.rating} count={item.ratingCount} />
         </p>
         {item.description && (
@@ -241,6 +244,8 @@ export const StoreMenuPage = () => {
   const [guestName, setGuestName] = useState(savedGuest.name || '');
   const [phoneError, setPhoneError] = useState('');
   const [categories, setCategories] = useState([]);
+  // The special menu in use (New Year, happy hour) and when prices change next
+  const [liveMenu, setLiveMenu] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -253,7 +258,7 @@ export const StoreMenuPage = () => {
   const [appliedPromo, setAppliedPromo] = useState(null);
 
   // Cart Store
-  const { items, setStoreId, addItem, updateQuantity, getTotalPrice, getTotalItems, clearCart } = useCartStore();
+  const { items, setStoreId, addItem, updateQuantity, getTotalPrice, getTotalItems, clearCart, reprice: repriceCart } = useCartStore();
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [videoItem, setVideoItem] = useState(null); // dish whose video sheet is open
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
@@ -419,6 +424,7 @@ export const StoreMenuPage = () => {
       const menuRes = await api.get(`/public/stores/${resolvedStore.id}/menu`);
       const menuCategories = menuRes.data.data || [];
       setCategories(menuCategories);
+      setLiveMenu({ ...menuRes.data.meta, at: Date.now() });
       if (menuCategories.length > 0) {
         setActiveCategory(menuCategories[0].id);
       }
@@ -432,6 +438,28 @@ export const StoreMenuPage = () => {
   useEffect(() => {
     fetchMenuData();
   }, [brandSlug, storeSlug]);
+
+  // Prices change when a special menu starts or ends: load them again, also for what's in the cart
+  const refreshMenu = useCallback(async () => {
+    if (!store?.id) return;
+    try {
+      const res = await api.get(`/public/stores/${store.id}/menu`, { params: { fresh: Date.now() } });
+      const fresh = res.data.data || [];
+      setCategories(fresh);
+      setLiveMenu({ ...res.data.meta, at: Date.now() });
+      if (repriceCart(fresh)) showToast('The menu just changed. Please check your cart.', 'info');
+    } catch { /* the next order is checked by the server anyway */ }
+  }, [store?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (liveMenu?.nextChangeInMs == null) return undefined;
+    const due = liveMenu.at + liveMenu.nextChangeInMs + 500;
+    const timer = setTimeout(refreshMenu, Math.min(Math.max(1000, due - Date.now()), 6 * 3600 * 1000));
+    // Phones pause timers while the screen is off
+    const onShow = () => { if (!document.hidden && Date.now() >= due) refreshMenu(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onShow); };
+  }, [liveMenu, refreshMenu]);
 
   // Scroll listener for compact header
   useEffect(() => {
@@ -534,6 +562,7 @@ export const StoreMenuPage = () => {
           menuItemId: i.menuItemId,
           quantity: i.quantity,
           kitchenNotes: '',
+          shownPrice: i.price,
         })),
         sessionId: getSessionId(),
         sessionToken: tokenToUse,
@@ -630,6 +659,8 @@ export const StoreMenuPage = () => {
         setPinError(errorMsg);
         setShowPinModal(true);
       } else {
+        // Prices changed since this phone loaded them: nothing was ordered, show the new ones
+        if (err.response?.data?.error?.details?.code === 'PRICES_CHANGED') await refreshMenu();
         showToast(errorMsg, 'error');
       }
     } finally {
@@ -1040,6 +1071,13 @@ export const StoreMenuPage = () => {
             </div>
           ) : null}
         </div>
+
+        {liveMenu?.specialMenu && (
+          <div className="mx-4 mt-3 rounded-xl px-4 py-3 text-white" style={{ backgroundColor: brandColorHex }}>
+            <p className="text-base font-extrabold leading-snug">{liveMenu.specialMenu.name}</p>
+            {liveMenu.specialMenu.message && <p className="mt-0.5 text-sm leading-snug">{liveMenu.specialMenu.message}</p>}
+          </div>
+        )}
 
         {/* ── Search + Dietary Filters ─────────────────────────────────── */}
         <div className="flex items-center gap-2.5 px-4 pb-2 pt-3">

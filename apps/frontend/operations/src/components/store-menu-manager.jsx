@@ -454,6 +454,18 @@ export const StoreMenuManager = ({ storeId }) => {
                           className="size-5 accent-emerald-600"
                         />
                       </label>
+                      <label className="col-span-2 flex items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2.5 cursor-pointer">
+                        <span>
+                          <span className="block text-sm font-medium text-zinc-900 dark:text-zinc-100">Only on special menus</span>
+                          <span className="block text-xs text-zinc-500">Hidden from guests and the POS until a special menu with this dish is on.</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(itemForm.specialOnly)}
+                          onChange={e => setItemForm(p => ({ ...p, specialOnly: e.target.checked }))}
+                          className="size-5 accent-emerald-600"
+                        />
+                      </label>
                       <div className="space-y-1.5 col-span-2">
                         <Label>Image URL (Optional)</Label>
                         <Input
@@ -644,6 +656,11 @@ export const StoreMenuManager = ({ storeId }) => {
                             {item.isPackaged && (
                               <span className="text-xs bg-sky-50 text-sky-800 border border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30 px-2 py-0.5 rounded-full" title="Sold as-is: ready as soon as it's ordered and left off kitchen tickets.">
                                 Packaged
+                              </span>
+                            )}
+                            {item.specialOnly && (
+                              <span className="text-xs bg-violet-50 text-violet-800 border border-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:border-violet-500/30 px-2 py-0.5 rounded-full" title="Hidden until a special menu with this dish is on.">
+                                Special menus only
                               </span>
                             )}
                             {item.isSystemDisabled && (

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { repriceLines, shownPrice } from '../lib/live-menu';
 
 /* Stable, collision-free line ids */
 let lineCounter = 0;
@@ -64,6 +65,13 @@ export const usePosCartStore = create(
         return lineId;
       },
 
+      /** Today's prices on what's already in the cart (a special menu may have started or ended) */
+      reprice: (menu) => {
+        const result = repriceLines(get().lines, menu);
+        if (result.lines !== get().lines) set({ lines: result.lines });
+        return result;
+      },
+
       updateQuantity: (lineId, delta) => set((state) => {
         const line = state.lines.find(l => l.lineId === lineId);
         if (!line) return {};
@@ -115,6 +123,8 @@ export function toOrderItems(lines, notes) {
     menuItemId: l.isCustom ? undefined : l.menuItem.id,
     quantity: l.quantity,
     modifiers: (l.modifiers || []).map(m => m.id),
+    // The server refuses the order if this is no longer the price, so nobody collects the wrong amount
+    shownPrice: l.isCustom ? undefined : shownPrice(l),
     notes: notes[l.lineId] || undefined,
     isCustom: l.isCustom || undefined,
     customName: l.customName || undefined,

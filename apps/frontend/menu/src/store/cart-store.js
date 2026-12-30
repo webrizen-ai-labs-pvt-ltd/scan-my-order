@@ -35,6 +35,19 @@ export const useCartStore = create((set, get) => ({
     });
   },
 
+  /**
+   * Puts the menu's current prices on the cart (a special menu may have started or ended) and drops
+   * dishes that are no longer on it. Returns true when the guest should check their cart again.
+   */
+  reprice: (categories) => {
+    const dishes = new Map(categories.flatMap(c => c.items).map(i => [i.id, i]));
+    const { items } = get();
+    const next = items.filter(i => dishes.has(i.menuItemId)).map(i => ({ ...i, price: dishes.get(i.menuItemId).price }));
+    const changed = next.length !== items.length || next.some((i, n) => i.price !== items[n].price);
+    if (changed) set({ items: next });
+    return changed;
+  },
+
   updateQuantity: (menuItemId, delta) => {
     set((state) => {
       const newItems = state.items.map(i => {

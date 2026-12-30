@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import api from '../lib/api';
 import { subscribeStore } from '../lib/live-stream';
 import { Card, CardContent, Button, Select, SelectTrigger, SelectValue, SelectContent, SelectItem, Skeleton } from '@smo/ui';
@@ -14,14 +14,17 @@ import { tableLabel } from '../lib/tables';
 import { useAuthStore } from '../store/authStore';
 import { withBillChoice } from './tables/bill-printed-choice';
 import { orderRef } from '../lib/order-ref';
+import { menuInfo, repriceLines, repriceMessage, shownPrice, useMenuSwitch } from '../lib/live-menu';
 
 export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
   const [menu, setMenu] = useState([]);
+  const [liveInfo, setLiveInfo] = useState(null); // special menu in use and when it changes
   const [tables, setTables] = useState([]);
   const role = useAuthStore(s => s.user?.role);
   const [moving, setMoving] = useState(null); // table whose bill is moving
   const [freeing, setFreeing] = useState(null); // table being freed
   const [tableNote, setTableNote] = useState(''); // "Bill moved…" confirmation
+  const [priceNote, setPriceNote] = useState(''); // prices changed while an order was being built
   const [storeData, setStoreData] = useState(null);
   const [promos, setPromos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -59,7 +62,7 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
       setError('');
       try {
         const [menuRes, tablesRes, storeRes, promosRes] = await Promise.all([
-          api.get(`/stores/${selectedStoreId}/menu`),
+          api.get(`/stores/${selectedStoreId}/menu`, { params: { live: 1 } }),
           api.get(`/stores/${selectedStoreId}/tables`),
           api.get(`/stores/${selectedStoreId}`),
           api.get(`/stores/${selectedStoreId}/promos`)
@@ -67,6 +70,7 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
 
         if (menuRes.data.success) {
           setMenu(menuRes.data.data);
+          setLiveInfo(menuInfo(menuRes));
           if (menuRes.data.data.length > 0) {
             setSelectedCategoryId(menuRes.data.data[0].id);
           }
@@ -98,13 +102,37 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
     }
   };
 
+  const refreshMenu = useCallback(async () => {
+    try {
+      const res = await api.get(`/stores/${selectedStoreId}/menu`, { params: { live: 1 } });
+      setMenu(res.data.data);
+      setLiveInfo(menuInfo(res));
+    } catch (err) {
+      console.error('Failed to refresh the menu:', err);
+    }
+  }, [selectedStoreId]);
+  useMenuSwitch(liveInfo, refreshMenu);
+
   useEffect(() => {
     if (!selectedStoreId || !token) return;
     const tableEvents = /^(ORDER_|TABLE_|RESERVATION_|PAYMENT_UPDATED|STREAM_RECONNECTED)/;
     return subscribeStore(selectedStoreId, (message) => {
       if (tableEvents.test(message.type)) fetchTables();
+      if (['MENU_CHANGED', 'MENU_ITEM_AVAILABILITY', 'STREAM_RECONNECTED'].includes(message.type)) refreshMenu();
     });
-  }, [selectedStoreId, token]);
+  }, [selectedStoreId, token, refreshMenu]);
+
+  // New prices also go on what's already in the cart
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+  useEffect(() => {
+    const result = repriceLines(cartRef.current, menu);
+    if (result.lines !== cartRef.current) {
+      setCart(result.lines);
+      setPriceNote(repriceMessage(result));
+    }
+    setSelectedCategoryId(prev => (menu.length === 0 || menu.some(c => c.id === prev) ? prev : menu[0].id));
+  }, [menu]);
 
   /** @returns {boolean} applied */
   const applyPromo = (input) => {
@@ -235,7 +263,8 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
         items: cart.map(c => ({
           menuItemId: c.menuItem.id,
           quantity: c.quantity,
-          modifiers: c.modifiers.map(m => m.id)
+          modifiers: c.modifiers.map(m => m.id),
+          shownPrice: shownPrice(c)
         })),
         payNow: quickCash ? { channel: 'CASH' } : undefined,
       };
@@ -278,6 +307,18 @@ export const WaiterPOSTerminal = ({ selectedStoreId, token }) => {
 
   return (
     <div className="flex flex-col h-full relative overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+
+      {liveInfo?.specialMenu && (
+        <p className="shrink-0 px-3 py-1.5 bg-violet-100 text-violet-900 dark:bg-violet-500/15 dark:text-violet-200 text-xs font-semibold truncate">
+          {liveInfo.specialMenu.name} is on
+        </p>
+      )}
+
+      {priceNote && (
+        <button type="button" role="status" onClick={() => setPriceNote('')} className="shrink-0 px-3 py-2 bg-blue-600 text-white text-xs font-semibold text-left">
+          {priceNote} <span className="underline ml-1">OK</span>
+        </button>
+      )}
 
       {/* 1. Horizontal Categories Bar */}
       <div className="shrink-0 flex overflow-x-auto p-2 gap-2 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 no-scrollbar">

@@ -264,6 +264,7 @@ model Store {
   users        User[]
   categories   MenuCategory[]
   menuItems    MenuItem[]
+  specialMenus SpecialMenu[]
   rawMaterials RawMaterial[]
   tables       Table[]
   tableSessions TableSession[]
@@ -504,6 +505,9 @@ model MenuItem {
   spiceLevel         SpiceLevel        @default(NONE)
   // Sold as-is (bottled water, cans, dips): ready the moment it's ordered, never cooked or printed on the KOT
   isPackaged         Boolean           @default(false)
+  // Exists only for special menus: hidden while none of the menus it's on is in use
+  specialOnly        Boolean           @default(false)
+  specialMenuItems   SpecialMenuItem[]
 
   isManuallyDisabled Boolean           @default(false)
   isSystemDisabled   Boolean           @default(false)
@@ -518,6 +522,48 @@ model MenuItem {
   @@index([storeId])
   @@index([categoryId])
   @@index([storeId, categoryId])
+}
+
+// A temporary menu (New Year, happy hour) with its own prices on top of the normal menu, which never changes
+model SpecialMenu {
+  id         String            @id @default(cuid())
+  storeId    String
+  store      Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name       String
+  // Shown to guests at the top of the menu
+  message    String?
+  isEnabled  Boolean           @default(false)
+  // Hide every dish that isn't on this menu
+  onlyThese  Boolean           @default(false)
+  // Empty: from now on / until switched off
+  startsAt   DateTime?
+  endsAt     DateTime?
+  // Indian time. Days 0 = Sunday … 6 (empty = every day); minutes past midnight (empty = all day, 20:00–02:00 works)
+  days       Int[]             @default([])
+  fromMinute Int?
+  toMinute   Int?
+  // Lowest first: when several are on, the first one is used
+  sortOrder  Int               @default(0)
+  items      SpecialMenuItem[]
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@index([storeId])
+}
+
+model SpecialMenuItem {
+  id            String      @id @default(cuid())
+  specialMenuId String
+  specialMenu   SpecialMenu @relation(fields: [specialMenuId], references: [id], onDelete: Cascade)
+  menuItemId    String
+  menuItem      MenuItem    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  // Empty: the usual price
+  price         Int?
+  // Special prices of options: { [optionId]: rupees }
+  optionPrices  Json?
+
+  @@unique([specialMenuId, menuItemId])
+  @@index([menuItemId])
 }
 
 model MenuModifierGroup {

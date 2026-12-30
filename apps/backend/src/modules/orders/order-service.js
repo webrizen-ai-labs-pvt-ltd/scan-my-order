@@ -9,6 +9,7 @@ const { sendNotification } = require("../notifications/notification-service");
 const { evaluateMenuItemAvailability } = require("../inventory/inventory-service");
 const { syncTablePromo } = require("./bill-promo-service");
 const { SYSTEM_OPEN_ITEM_NAME, SYSTEM_OPEN_CATEGORY_NAME } = require("../menu/system-items");
+const { dishOn, optionPrice } = require("../menu/special-menu-rules");
 const { checkIndianMobile } = require("../../lib/phone");
 const { estimatePrepMinutes } = require("./eta-service");
 const { tableLabel } = require("../../lib/table-label");
@@ -241,7 +242,7 @@ async function buildCartItems(prisma, storeId, itemsInput, { allowCustom = false
   const menuItemIds = [...new Set(itemsInput.map(i => (i.isCustom || !i.menuItemId) ? openItemRecord?.id : i.menuItemId).filter(Boolean))];
   const allModIds = [...new Set(itemsInput.flatMap(i => i.modifiers || []).filter(Boolean))];
 
-  const [menuItemsList, modifierOptionsList] = await Promise.all([
+  const [menuItemsList, modifierOptionsList, specialMenu] = await Promise.all([
     menuItemIds.length > 0
       ? prisma.menuItem.findMany({
           where: { id: { in: menuItemIds } }
@@ -252,7 +253,9 @@ async function buildCartItems(prisma, storeId, itemsInput, { allowCustom = false
           where: { id: { in: allModIds } },
           include: { group: true }
         })
-      : []
+      : [],
+    // New Year menu, happy hour…: its prices count while it's on
+    require("../menu/special-menu-service").currentMenu(storeId)
   ]);
 
   const menuItemsMap = new Map(menuItemsList.map(m => [m.id, m]));
@@ -265,14 +268,19 @@ async function buildCartItems(prisma, storeId, itemsInput, { allowCustom = false
     
     const soldOut = menuItem && (menuItem.isManuallyDisabled || menuItem.isSystemDisabled) && !alreadyOrderedIds.has(menuItem.id);
     if (!menuItem || menuItem.storeId !== storeId || (!isCustom && soldOut)) {
-      throw createHttpError(400, `MenuItem ${targetMenuItemId} is not available`);
+      throw createHttpError(400, menuItem?.storeId === storeId ? `${menuItem.name} is sold out` : `MenuItem ${targetMenuItemId} is not available`);
     }
+    const dish = isCustom ? menuItem : dishOn(specialMenu, menuItem);
+    if (!dish && !alreadyOrderedIds.has(menuItem.id)) {
+      throw createHttpError(400, `${menuItem.name} isn't on the menu right now`, { code: 'PRICES_CHANGED' });
+    }
+    const special = isCustom ? null : specialMenu?.items.find(i => i.menuItemId === menuItem.id);
     // The open dish is only for staff custom dishes (priced at the counter), never ordered as-is
     if (menuItem.name === SYSTEM_OPEN_ITEM_NAME && (!allowCustom || !isCustom)) {
       throw createHttpError(400, "This item can't be ordered from the menu");
     }
     
-    let itemPrice = isCustom && item.customPrice !== undefined ? Number(item.customPrice) : menuItem.price;
+    let itemPrice = isCustom && item.customPrice !== undefined ? Number(item.customPrice) : (dish || menuItem).price;
     const modifiers = [];
     
     if (item.modifiers && item.modifiers.length > 0) {
@@ -283,12 +291,18 @@ async function buildCartItems(prisma, storeId, itemsInput, { allowCustom = false
           throw createHttpError(400, `Invalid modifier ${modId} for item ${menuItem.id}`);
         }
         
-        itemPrice += option.price;
+        const price = optionPrice(special, option);
+        itemPrice += price;
         modifiers.push({
           modifierOptionId: modId,
-          priceAtOrder: option.price
+          priceAtOrder: price
         });
       }
+    }
+
+    // A menu switched on or off since this screen loaded: nobody pays a price they weren't shown
+    if (!isCustom && item.shownPrice != null && Number(item.shownPrice) !== itemPrice) {
+      throw createHttpError(409, "Prices have just changed. Please check the new total and order again.", { code: 'PRICES_CHANGED' });
     }
 
     // Add extra charges from custom ingredients if any

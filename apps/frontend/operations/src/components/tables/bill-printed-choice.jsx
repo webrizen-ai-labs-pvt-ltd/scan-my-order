@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '@smo/ui';
 import { PrinterIcon } from 'hugeicons-react';
+import { MENU_CHANGED_EVENT } from '../../lib/live-menu';
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -78,6 +79,8 @@ export async function withBillChoice(send) {
   try {
     return await send({});
   } catch (err) {
+    // A special menu started or ended meanwhile: the order screens load the new prices
+    if (err?.response?.data?.error?.details?.code === 'PRICES_CHANGED') window.dispatchEvent(new Event(MENU_CHANGED_EVENT));
     const details = billPrintedConflict(err);
     if (!details) throw err;
     const choice = await askBillChoice(details);
