@@ -27,6 +27,7 @@ import { InventoryPage } from './pages/inventory-page';
 import { Settings } from './pages/settings';
 import { PrinterSetup } from './pages/printer-setup';
 import { Stores } from './pages/stores';
+import { SpecialMenus } from './pages/special-menus';
 import { StoreCreate } from './pages/store-create';
 import { StoreEdit } from './pages/store-edit';
 import { BrandSetup } from './pages/brand-setup';
@@ -111,6 +112,7 @@ function App() {
           <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'TENANT_ADMIN', 'STORE_MANAGER']} />}>
             <Route path="/dashboard/stores" element={<Stores />} />
             <Route path="/dashboard/stores/:id/edit" element={<StoreEdit />} />
+            <Route path="/dashboard/special-menus" element={<SpecialMenus />} />
             <Route path="/dashboard/audit" element={<AuditLog />} />
             <Route path="/dashboard/campaigns" element={<Campaigns />} />
             <Route path="/dashboard/reviews" element={<Reviews />} />

@@ -61,10 +61,12 @@ import {
   Alert02Icon,
   UserMultiple02Icon,
   Megaphone01Icon,
+  SparklesIcon,
   SquareLock02Icon,
   StarIcon
 } from 'hugeicons-react';
 import { StaffNotificationCenter } from '../components/staff-notification-center';
+import { WhatsNew } from '../components/whats-new';
 
 export const OperationsLayout = () => {
   const { user, logout } = useAuthStore();
@@ -144,6 +146,7 @@ export const OperationsLayout = () => {
         items: [
           { name: 'Customers', path: '/dashboard/customers', icon: UserMultiple02Icon, show: isCashier },
           { name: 'Reviews', path: '/dashboard/reviews', icon: StarIcon, show: isManager },
+          { name: 'Special menus', path: '/dashboard/special-menus', icon: SparklesIcon, show: isManager },
           { name: 'Campaigns', path: '/dashboard/campaigns', icon: Megaphone01Icon, show: isManager },
         ],
       },
@@ -215,6 +218,7 @@ export const OperationsLayout = () => {
     "brand": { label: "Brand Setup", icon: Building02Icon },
     "subscriptions": { label: "Subscription", icon: CreditCardIcon },
     "settings": { label: "Settings", icon: Settings01Icon },
+    "special-menus": { label: "Special menus", icon: SparklesIcon },
     "invoices": { label: "Invoices", icon: Invoice03Icon },
     "dues": { label: "Dues", icon: NoteEditIcon },
     "sales": { label: "Sales", icon: ChartIncreaseIcon },
@@ -512,6 +516,7 @@ export const OperationsLayout = () => {
             </div>
           </header>
           <SubscriptionBanner />
+          <WhatsNew />
 
           <div className={`w-full z-0 ${location.pathname.startsWith('/dashboard/pos') || location.pathname.startsWith('/dashboard/kds') ? 'p-0 md:p-3 h-[calc(100vh-4.05rem)] overflow-hidden flex flex-col' : 'p-0 md:p-8'}`}>
             {isLocked(location.pathname) ? <UpgradeRequired feature={featureForPath(location.pathname)} /> : <Outlet />}
