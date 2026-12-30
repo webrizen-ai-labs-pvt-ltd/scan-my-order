@@ -5,6 +5,7 @@ import kitchen from '../assets/screens/kitchen.webp';
 import menu from '../assets/screens/menu.webp';
 import pos from '../assets/screens/pos.webp';
 import sales from '../assets/screens/sales.webp';
+import specialMenus from '../assets/screens/special-menus.webp';
 import { Phone, Screen } from '../components/screen';
 import { SectionHeading } from '../components/section-heading';
 
@@ -32,6 +33,12 @@ const VIEWS = [
     title: 'See who needs what',
     body: 'Each table shows if it is cooking, ready, waiting for the bill or calling for help, and how much is still unpaid.',
     alt: 'Tables by area with status, unpaid amount and minutes seated',
+  },
+  {
+    key: 'manager', label: 'Manager', screen: specialMenus,
+    title: 'New Year prices, set once',
+    body: 'Make a special menu for a festival, a season or happy hour. It starts and ends by itself, and your usual prices come back without touching a dish.',
+    alt: 'Special menus for New Year, winter, happy hour and Diwali, with their dates and on and off switches',
   },
   {
     key: 'owner', label: 'Owner', screen: sales,

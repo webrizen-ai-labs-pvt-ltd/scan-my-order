@@ -36,6 +36,7 @@ export const featureGroups = [
     title: 'Taking orders',
     items: [
       ['QR menu', 'Guests scan, choose and order in their browser. No app.'],
+      ['Special menus', 'New Year, festival or happy hour prices that start and end by themselves.'],
       ['Counter billing', 'Short codes, keyboard keys and held bills for a busy counter.'],
       ['Waiter panel', 'Waiters take orders and answer table calls on their phones.'],
       ['Kitchen screen', 'New orders appear at once, with a timer on each.'],
@@ -119,6 +120,10 @@ export const faqs = [
   {
     q: 'Do my guests need to install an app?',
     a: 'No. They scan the QR on the table and the menu opens in their browser.',
+  },
+  {
+    q: 'Can I change prices just for New Year or happy hour?',
+    a: 'Yes. Make a special menu and choose when it starts and ends. Guests, waiters and the counter all switch at that moment, and your usual prices come back by themselves.',
   },
   {
     q: 'Do you take a cut of my orders?',
